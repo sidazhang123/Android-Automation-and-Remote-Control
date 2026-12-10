@@ -1,0 +1,22 @@
+{
+  "app_log_visible": true,
+  "prior_root_check_survived_update": true,
+  "prior_online_event_survived_update": true,
+  "boot_option_survived_update": true,
+  "caller_signature_confirmed": true,
+  "target_pid_absent_before_bind": true,
+  "local_probe": [
+    "event=caller_service_started",
+    "event=activity_stopped",
+    "event=background_bind activity_visible=false elapsed_ms=18001 importance=300",
+    "result=bind_rejected"
+  ],
+  "target_activity_visible_after_probe": false,
+  "final_focus_class": "home",
+  "server_device_online": false,
+  "passed": false,
+  "saved_cookie_before_had_one_device": true,
+  "saved_cookie_valid_ws_control_http": 400,
+  "saved_cookie_after_devices": 0,
+  "saved_cookie_ws_http": 401
+}

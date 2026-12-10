@@ -1,0 +1,72 @@
+{
+  "scope": "physical Redmi, local authorized Chrome and real WebRTC control data channel",
+  "target_package": "dev.lowlatency.sample",
+  "steps": [
+    {
+      "action": "launch",
+      "reply": "accepted",
+      "observed": {
+        "foreground": "sample",
+        "sample_process_running": true,
+        "sample_activity_present": true,
+        "sample_recent_task": true,
+        "sample_package_stopped": false,
+        "sample_pid_changed": true
+      },
+      "elapsed_ms": 359,
+      "verified": true
+    },
+    {
+      "action": "close",
+      "reply": "accepted",
+      "observed": {
+        "foreground": "test",
+        "sample_process_running": true,
+        "sample_activity_present": false,
+        "sample_recent_task": false,
+        "sample_package_stopped": false,
+        "sample_pid_changed": false
+      },
+      "elapsed_ms": 1375,
+      "verified": true
+    },
+    {
+      "action": "launch",
+      "reply": "accepted",
+      "observed": {
+        "foreground": "sample",
+        "sample_process_running": true,
+        "sample_activity_present": true,
+        "sample_recent_task": true,
+        "sample_package_stopped": false,
+        "sample_pid_changed": false
+      },
+      "elapsed_ms": 485,
+      "verified": true
+    },
+    {
+      "action": "forceStop",
+      "reply": "accepted",
+      "observed": {
+        "foreground": "test",
+        "sample_process_running": false,
+        "sample_activity_present": false,
+        "sample_recent_task": true,
+        "sample_package_stopped": true,
+        "sample_pid_changed": true
+      },
+      "elapsed_ms": 547,
+      "verified": true
+    }
+  ],
+  "outcome": "passed",
+  "baseline": {
+    "foreground": "test",
+    "sample_process_running": false,
+    "sample_activity_present": false,
+    "sample_recent_task": true,
+    "sample_package_stopped": true,
+    "sample_pid_changed": false
+  },
+  "returned_to_dedicated_test_activity": true
+}

@@ -1,0 +1,29 @@
+{
+  "original_autostart": false,
+  "manual_action": null,
+  "last_verified_autostart": false,
+  "on_cold_visible_caller": {
+    "events": [
+      "event=caller_service_started",
+      "event=visible_bind activity_visible=true elapsed_ms=0 importance=100",
+      "event=resolver found=true",
+      "event=before enabled=false running=false online=false",
+      "event=aidl_start_returned activity_visible=true",
+      "event=after enabled=true running=true online=true ready=true",
+      "result=passed"
+    ],
+    "phone_focus": "caller",
+    "coordinator_online": true
+  },
+  "original_chrome_grant_can_select": true,
+  "on_package_replaced_new_pid_online": true,
+  "update_focus": "home",
+  "update_last_sample_online": true,
+  "update_offline_to_online_ms": null,
+  "original_browser_after_update": true,
+  "on_package_replaced_update_log": true,
+  "original_autostart_restored_and_read_back": true,
+  "original_browser_grant_revoked": true,
+  "scoped_packages_and_reverse_gone": true,
+  "power_restored": true
+}

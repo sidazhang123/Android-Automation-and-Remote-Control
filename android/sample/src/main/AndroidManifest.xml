@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.lowlatency.sample">
+  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="33"/>
+  <queries><package android:name="dev.lowlatency.remote"/></queries>
+  <application android:label="远控接口样例" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light"><activity android:name=".SampleActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application>
+</manifest>

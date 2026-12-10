@@ -1,0 +1,25 @@
+plugins { id 'com.android.application' }
+def endpoint = providers.gradleProperty('remoteSignalOrigin').orElse('').get().trim()
+if (endpoint) {
+    def uri = new URI(endpoint)
+    if (uri.scheme != 'https' || !uri.host || uri.userInfo || uri.query != null || uri.fragment != null ||
+            !(uri.path in ['', '/']) || uri.port > 65535 || uri.port == 0)
+        throw new GradleException('remoteSignalOrigin must be an HTTPS origin without path, query or user information')
+    endpoint = 'https://' + uri.rawAuthority
+}
+android {
+    namespace 'dev.lowlatency.remote'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'dev.lowlatency.remote'; minSdk 29; targetSdk 33; versionCode 4; versionName "0.3.1"
+        manifestPlaceholders = [signalOrigin: (endpoint ?: 'self-hosted'), localOnly: 'false']
+    }
+    buildFeatures { aidl true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+}
+dependencies {
+    implementation 'com.github.topjohnwu.libsu:service:6.0.0'
+    implementation 'io.github.webrtc-sdk:android:144.7559.15'
+    implementation 'org.java-websocket:Java-WebSocket:1.6.0'
+    implementation 'org.slf4j:slf4j-api:2.0.16'
+}

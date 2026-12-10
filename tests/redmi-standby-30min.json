@@ -1,0 +1,281 @@
+{
+  "customer_target_minutes": 30,
+  "verdict": "inconclusive",
+  "failure_reasons": [],
+  "evidence_gaps": [
+    "no_unique_device_baseline_and_final_wake_with_screen_and_power_events"
+  ],
+  "input_issues": {},
+  "endpoint_failure_reported_by_operator": null,
+  "start_utc": "2026-12-09T09:17:57+00:00",
+  "observation_finished_utc": "2026-12-09T09:47:57+00:00",
+  "last_presence_utc": "2026-12-09T09:47:57+00:00",
+  "presence": {
+    "sample_counts": {
+      "online": 31,
+      "offline": 0,
+      "unknown": 0
+    },
+    "coverage_complete": true,
+    "online_at_all_samples": true,
+    "max_sample_gap_s": 60.549999999999955,
+    "last_sample_offset_s": 1800.14,
+    "sampled_presence": "online_at_all_samples"
+  },
+  "presence_samples": [
+    {
+      "offset_s": 0.42,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:17:58+00:00"
+    },
+    {
+      "offset_s": 60.66,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:18:58+00:00"
+    },
+    {
+      "offset_s": 121.08,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:19:58+00:00"
+    },
+    {
+      "offset_s": 181.25,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:20:58+00:00"
+    },
+    {
+      "offset_s": 241.44,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:21:59+00:00"
+    },
+    {
+      "offset_s": 301.62,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:22:59+00:00"
+    },
+    {
+      "offset_s": 361.83,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:23:59+00:00"
+    },
+    {
+      "offset_s": 422.06,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:24:59+00:00"
+    },
+    {
+      "offset_s": 482.27,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:25:59+00:00"
+    },
+    {
+      "offset_s": 542.47,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:27:00+00:00"
+    },
+    {
+      "offset_s": 602.66,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:28:00+00:00"
+    },
+    {
+      "offset_s": 662.83,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:29:00+00:00"
+    },
+    {
+      "offset_s": 723.38,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:30:01+00:00"
+    },
+    {
+      "offset_s": 783.59,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:31:01+00:00"
+    },
+    {
+      "offset_s": 843.75,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:32:01+00:00"
+    },
+    {
+      "offset_s": 903.99,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:33:01+00:00"
+    },
+    {
+      "offset_s": 964.2,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:34:01+00:00"
+    },
+    {
+      "offset_s": 1024.55,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:35:02+00:00"
+    },
+    {
+      "offset_s": 1084.72,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:36:02+00:00"
+    },
+    {
+      "offset_s": 1144.95,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:37:02+00:00"
+    },
+    {
+      "offset_s": 1205.19,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:38:02+00:00"
+    },
+    {
+      "offset_s": 1265.38,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:39:03+00:00"
+    },
+    {
+      "offset_s": 1325.66,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:40:03+00:00"
+    },
+    {
+      "offset_s": 1385.86,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:41:03+00:00"
+    },
+    {
+      "offset_s": 1446.17,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:42:03+00:00"
+    },
+    {
+      "offset_s": 1506.36,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:43:04+00:00"
+    },
+    {
+      "offset_s": 1566.58,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:44:04+00:00"
+    },
+    {
+      "offset_s": 1626.78,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:45:04+00:00"
+    },
+    {
+      "offset_s": 1686.97,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:46:04+00:00"
+    },
+    {
+      "offset_s": 1747.14,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:47:04+00:00"
+    },
+    {
+      "offset_s": 1800.14,
+      "state": "online",
+      "event": "presence",
+      "utc": "2026-12-09T09:47:57+00:00"
+    }
+  ],
+  "device_event_bracket_seconds": null,
+  "screen_noninteractive_at_incoming_request": null,
+  "no_screen_on_seen_in_device_interval": null,
+  "no_external_power_seen_in_device_interval": null,
+  "same_pid_without_recorded_service_restart": null,
+  "deep_doze_reported_in_interval": null,
+  "deep_doze_at_incoming_request": null,
+  "exempt_from_battery_optimizations_at_request": null,
+  "authenticated_requests_logged": 0,
+  "interval_event_count": 0,
+  "device_interval_metrics": {
+    "app_uid_received_bytes": null,
+    "app_uid_transmitted_bytes": null,
+    "main_process_cpu_ms": null,
+    "system_uptime_delta_ms": null,
+    "battery_level_start_raw": null,
+    "battery_level_end_raw": null
+  },
+  "deep_doze_observation": "insufficient_samples",
+  "baseline_web_session": {
+    "first_frame_ms": 2877.7,
+    "click_echo_ms": 227.3,
+    "counter_before": 0,
+    "counter_after": 1,
+    "video_size": [
+      360,
+      800
+    ],
+    "rtc": {
+      "path": "direct",
+      "local_type": "host",
+      "remote_type": "host",
+      "relay_protocol": null,
+      "codec": "video/H264",
+      "rtt_ms": 4,
+      "decoded_frames": 3
+    }
+  },
+  "wake_web_session": {
+    "first_frame_ms": 3425.7,
+    "click_echo_ms": 151.2,
+    "counter_before": 1,
+    "counter_after": 2,
+    "video_size": [
+      360,
+      800
+    ],
+    "rtc": {
+      "path": "direct",
+      "local_type": "host",
+      "remote_type": "host",
+      "relay_protocol": null,
+      "codec": "video/H264",
+      "rtt_ms": 3,
+      "decoded_frames": 3
+    }
+  },
+  "terminal_browser_frame_and_counter_echo_confirmed": true,
+  "endpoint_30min_pass": false,
+  "evidence_scope": {
+    "device": "事件记录应用进程收到的屏幕交互状态、电源和空闲模式广播。非交互与外部供电为零只反映有记录的时点。广播可能延后或丢失，系统日志可能截断。无法逐秒证明面板、物理 USB 数据连接或人为接触状态。",
+    "interval": "设备秒数取首次灭屏及断开外电两项均记录后，到该次认证请求之间的单调时钟差。有反例时此秒数仍为两端跨度。设备跨度包含拔线后的静置；协调端窗口单独计时。两端无共同会话编号。",
+    "presence": "Windows 只轮询协调端设备列表。online 为服务器在采样时返回的状态，采样之间的短暂中断可能未被记录。开始日期与结束日期描述协调端观测。",
+    "doze": "Android isDeviceIdleMode 仅描述读取时刻的深度空闲状态。未采到 true 不能排除区间内进入过深度空闲；无法计算持续时长。",
+    "cpu": "主进程各线程的累计 CPU 毫秒差（Process.getElapsedCpuTime），要求相同 PID、无已观察到的服务重建且计数单调。范围不包含独立 Root 帮助进程、系统编码或热点，系统 uptime 另列。",
+    "resource": "收发字节为 Android 应用 UID 总计。电池填写 EXTRA_LEVEL 原始量，未采 EXTRA_SCALE。无对照耗电记录，无法归因能耗。",
+    "web": "首帧时间是从连接到 Chrome 检出有效视频数据的延迟。点击回显以专用画面编号变更验证。手机供热点、仅直连为本次采集器配置；路径取各会话实际 RTC 统计。"
+  }
+}

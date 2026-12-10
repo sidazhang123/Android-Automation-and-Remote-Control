@@ -1,0 +1,73 @@
+{
+  "scope": "Windows Chrome ↔ Windows Chrome on one host, synthetic device; real Go signaling and WebRTC",
+  "unauthenticated_http": 401,
+  "reused_pairing_code_http": 403,
+  "first_frame": {
+    "w": 320,
+    "h": 180,
+    "initial": 0
+  },
+  "numbered_echoes": 20,
+  "echo_p50_ms": 56.7,
+  "echo_p95_ms": 103,
+  "sample_ms": [
+    144.8,
+    56.2,
+    59.6,
+    55.6,
+    19,
+    89.5,
+    15.6,
+    103,
+    51,
+    56.3,
+    56.7,
+    74.6,
+    18.9,
+    78.1,
+    19.3,
+    94.8,
+    57.2,
+    57.9,
+    57.7,
+    56.7
+  ],
+  "chinese_text": true,
+  "upload_bytes": 64400,
+  "upload_sha256": "0395178c1007a368bd4940caf1b8f0488b191f0cb2daa55d13d07ce3c09fc749",
+  "download_bytes": 67500,
+  "download_sha256": "1b97b8c19996ebb8ede4574a940d8eb80558e8b71dbf30143409b111789e6763",
+  "rtc": {
+    "frames": 143,
+    "bytes": 21640,
+    "codec": "video/H264",
+    "pairState": "succeeded",
+    "local": "relay",
+    "remote": "prflx"
+  },
+  "quality": {
+    "type": "quality",
+    "longEdge": 800,
+    "fps": 12,
+    "bitrate": 600000,
+    "path": "relay",
+    "fileMaxBps": 2480000
+  },
+  "relay_credentials_issued": 1,
+  "scrolling_quality": {
+    "type": "quality",
+    "longEdge": 800,
+    "fps": 15,
+    "bitrate": 1000000,
+    "path": "relay",
+    "fileMaxBps": 2080000
+  },
+  "relay_after_seconds": 8.016,
+  "blocked_direct_only_without_relay": true,
+  "revocation_closed_media": true,
+  "chrome": "158.0.8127.108",
+  "turn_process": {
+    "rx_bytes": 115636,
+    "tx_bytes": 97488
+  }
+}

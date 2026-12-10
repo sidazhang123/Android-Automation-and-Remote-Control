@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#104b49" />
+    <title>设备远控台</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./main.mjs"></script>
+  </head>
+  <body>
+    <header class="mast">
+      <div class="wrap mast-inner">
+        <span class="mark" aria-hidden="true"></span>
+        <h1>设备远控台</h1>
+        <span class="separator"></span><span class="mast-label">Android</span>
+      </div>
+    </header>
+    <main class="wrap console pair-first">
+      <aside aria-label="设备与配对">
+        <div class="section-title">
+          <h2>已配对设备</h2>
+          <button id="refresh" type="button" class="quiet">刷新</button>
+        </div>
+        <div id="devices" aria-live="polite"><p>正在读取设备…</p></div>
+        <form id="pair-form" class="pair-form">
+          <h3>连接新设备</h3>
+          <label for="pair-code" id="pair-label">手机上的 8 位配对码</label>
+          <div class="row">
+            <input
+              id="pair-code"
+              type="text"
+              inputmode="numeric"
+              enterkeyhint="go"
+              autocomplete="one-time-code"
+              autocapitalize="off"
+              placeholder="8 位数字"
+              maxlength="64"
+              required
+              spellcheck="false"
+            /><button type="submit" class="primary">连接</button>
+          </div>
+          <button type="button" class="quiet" id="pair-format">
+            使用旧邀请码
+          </button>
+          <p id="account-status" role="status"></p>
+        </form>
+        <label class="switch"
+          ><input type="checkbox" id="direct-only" />仅允许直连</label
+        >
+        <p class="note">关闭此项时，直连失败将自动使用限速中继。</p>
+      </aside>
+      <section class="workspace" aria-labelledby="active-device" hidden>
+        <div class="section-title">
+          <div>
+            <h2 id="active-device">控制会话</h2>
+            <p id="session-state" role="status">尚未连接</p>
+          </div>
+          <button type="button" id="disconnect" disabled>断开</button>
+        </div>
+        <div class="stage" id="stage">
+          <video
+            id="video"
+            muted
+            autoplay
+            playsinline
+            disablepictureinpicture
+            tabindex="0"
+            aria-label="手机屏幕，支持触摸或点击"
+          ></video>
+          <div id="screen-empty">
+            <div class="phone-outline" aria-hidden="true"></div>
+            <span>等待设备画面</span>
+          </div>
+        </div>
+        <dl class="stats">
+          <div>
+            <dt>传输路径</dt>
+            <dd id="route">—</dd>
+          </div>
+          <div>
+            <dt>帧率</dt>
+            <dd id="fps">—</dd>
+          </div>
+          <div>
+            <dt>视频码率</dt>
+            <dd id="bitrate">—</dd>
+          </div>
+          <div>
+            <dt>网络 RTT</dt>
+            <dd id="rtt">—</dd>
+          </div>
+        </dl>
+        <fieldset id="controls" disabled>
+          <legend>远程操作</legend>
+          <div class="key-row">
+            <button type="button" data-key="BACK">返回</button
+            ><button type="button" data-key="HOME">主屏幕</button
+            ><button type="button" data-key="RECENTS">最近应用</button>
+          </div>
+          <form id="text-form">
+            <label for="text">向当前输入框发送文字</label>
+            <div class="row">
+              <input
+                id="text"
+                type="text"
+                maxlength="4096"
+                autocomplete="off"
+              /><button id="send-text" type="submit">发送</button>
+            </div>
+          </form>
+          <details>
+            <summary>画质与网络</summary>
+            <label for="scope">已知的两端网络环境</label
+            ><select id="scope">
+              <option value="">范围待确认</option>
+              <option value="lan">我已确认两端在同一局域网</option>
+              <option value="wan">我已确认两端使用不同网络</option>
+            </select>
+            <form id="quality-form" class="quality-grid">
+              <label
+                >画面长边（px）<input
+                  type="number"
+                  id="edge"
+                  min="240"
+                  max="1920"
+                  step="2"
+                  value="800"
+                  required
+              /></label>
+              <label
+                >帧率（fps）<input
+                  type="number"
+                  id="quality-fps"
+                  min="1"
+                  max="30"
+                  value="15"
+                  required
+              /></label>
+              <label
+                >码率（kbps）<input
+                  type="number"
+                  id="quality-rate"
+                  min="32"
+                  max="5000"
+                  value="700"
+                  required
+              /></label>
+              <button type="submit">应用画质</button>
+            </form>
+          </details>
+          <details>
+            <summary>应用管理</summary>
+            <div class="detail-body">
+              <button type="button" id="list-apps">读取应用列表</button>
+              <div id="apps"></div>
+            </div>
+          </details>
+          <details>
+            <summary>共享目录文件</summary>
+            <div class="detail-body" id="files">
+              <label for="upload">上传到手机</label
+              ><input type="file" id="upload" />
+              <div class="row actions">
+                <button id="list-files" type="button">读取目录</button
+                ><button type="button" id="cancel-file" disabled>
+                  取消传输
+                </button>
+              </div>
+              <div id="file-list"></div>
+              <p id="file-status" role="status"></p>
+              <a id="save-file" hidden download>保存已校验的文件</a>
+            </div>
+          </details>
+        </fieldset>
+        <p id="action-status" role="status"></p>
+      </section>
+    </main>
+  </body>
+</html>

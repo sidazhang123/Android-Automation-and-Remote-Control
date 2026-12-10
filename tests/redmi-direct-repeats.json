@@ -1,0 +1,95 @@
+{
+  "network": "one Android hotspot; distinct established sessions, USB used for signaling only",
+  "results": [
+    {
+      "attempt": 1,
+      "success": true,
+      "firstFrameMs": 2078,
+      "pair": [
+        "host",
+        "host"
+      ]
+    },
+    {
+      "attempt": 2,
+      "success": true,
+      "firstFrameMs": 11172,
+      "pair": [
+        "host",
+        "host"
+      ]
+    },
+    {
+      "attempt": 3,
+      "success": true,
+      "firstFrameMs": 4047,
+      "pair": [
+        "host",
+        "host"
+      ]
+    },
+    {
+      "attempt": 4,
+      "success": true,
+      "firstFrameMs": 1157,
+      "pair": [
+        "host",
+        "host"
+      ]
+    },
+    {
+      "attempt": 5,
+      "success": true,
+      "firstFrameMs": 1328,
+      "pair": [
+        "host",
+        "host"
+      ]
+    },
+    {
+      "attempt": 6,
+      "success": true,
+      "firstFrameMs": 1359,
+      "pair": [
+        "host",
+        "host"
+      ]
+    },
+    {
+      "attempt": 7,
+      "success": true,
+      "firstFrameMs": 6235,
+      "pair": [
+        "host",
+        "host"
+      ]
+    },
+    {
+      "attempt": 8,
+      "success": true,
+      "firstFrameMs": 1297,
+      "pair": [
+        "host",
+        "host"
+      ]
+    },
+    {
+      "attempt": 9,
+      "success": true,
+      "firstFrameMs": 14046,
+      "pair": [
+        "host",
+        "host"
+      ]
+    },
+    {
+      "attempt": 10,
+      "success": true,
+      "firstFrameMs": 1250,
+      "pair": [
+        "host",
+        "host"
+      ]
+    }
+  ]
+}

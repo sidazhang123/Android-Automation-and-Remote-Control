@@ -1,0 +1,48 @@
+{
+  "device": "Redmi Note 10 / Android 13 / MIUI 14",
+  "hostPackage": "dev.lowlatency.remote",
+  "callerPackage": "dev.lowlatency.sample",
+  "scope": "physical device via project app UI and local AIDL",
+  "events": [
+    {
+      "event": "baseline",
+      "enabled": true,
+      "running": true,
+      "coordinatorConnected": true,
+      "sessionActive": false
+    },
+    {
+      "event": "ungranted_query_denied"
+    },
+    {
+      "event": "authorized_query",
+      "enabled": true,
+      "running": true,
+      "coordinatorConnected": true,
+      "sessionActive": false
+    },
+    {
+      "event": "stopped",
+      "enabled": false,
+      "running": false,
+      "coordinatorConnected": false,
+      "sessionActive": false
+    },
+    {
+      "event": "restarted",
+      "enabled": true,
+      "running": true,
+      "coordinatorConnected": true,
+      "sessionActive": false
+    },
+    {
+      "event": "sample_grant_revoked_and_denial_verified"
+    },
+    {
+      "event": "finished_on_project_test_activity"
+    },
+    {
+      "event": "passed"
+    }
+  ]
+}

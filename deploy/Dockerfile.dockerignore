@@ -1,0 +1,11 @@
+**
+!server/
+!server/*.go
+!server/go.mod
+!server/go.sum
+!server/THIRD_PARTY_NOTICES.txt
+!deploy/
+!deploy/entrypoint.sh
+!deploy/coturn.conf
+!web/
+!web/**

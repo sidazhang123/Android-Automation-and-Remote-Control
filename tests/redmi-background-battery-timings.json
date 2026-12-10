@@ -1,0 +1,15 @@
+[
+  {
+    "start_return_ms": 234,
+    "observed_ready_ms": 1241,
+    "result": "passed"
+  },
+  {
+    "start_return_ms": 202,
+    "observed_ready_ms": 1208,
+    "result": "passed"
+  },
+  {
+    "result": "android_start_restricted"
+  }
+]

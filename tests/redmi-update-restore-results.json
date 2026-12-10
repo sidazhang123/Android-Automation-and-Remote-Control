@@ -1,0 +1,15 @@
+{
+  "test_apk_version_code": 4,
+  "original_service_online": true,
+  "same_signed_install_preserved": true,
+  "old_pid_replaced_and_original_grant_online": false,
+  "foreground_after_update": "home",
+  "target_activity_starts_observed": 0,
+  "observed_offline_then_online": false,
+  "installer_return_ms": 844,
+  "first_observed_online_after_offline_ms": null,
+  "update_restore_event_logged": false,
+  "original_browser_grant_revoked": true,
+  "scoped_packages_and_reverse_gone": true,
+  "power_restored": true
+}

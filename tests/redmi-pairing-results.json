@@ -1,0 +1,12 @@
+{
+  "scope": "Redmi Note 10, Android 13, package version 0.2.0 built with localhost HTTPS test origin. Live phone enrollment, pairing code and browser authorization; Chrome's control WebSocket intercepted before a session was delivered to the phone.",
+  "phone_started_asleep": true,
+  "phone_issued_8_digit_code_without_registration_form": true,
+  "old_code_invalid_after_refresh": true,
+  "physical_handset_online": true,
+  "browser_submitted_connect_automatically": true,
+  "secure_httponly_persistent_cookie": true,
+  "same_chrome_profile_relaunched_and_clicked_saved_device": true,
+  "screen_capture_requested": false,
+  "test_package_reverse_and_server_removed": true
+}

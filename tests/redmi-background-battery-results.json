@@ -1,0 +1,55 @@
+{
+  "original_autostart": false,
+  "original_android_exemption": false,
+  "manual_action": null,
+  "system_surface": "android_app_list",
+  "last_verified_android_exemption": false,
+  "last_verified_autostart": false,
+  "on_exempt_cold_background": {
+    "events": [
+      "event=caller_service_started",
+      "event=activity_stopped",
+      "event=background_bind activity_visible=false elapsed_ms=18001 importance=300",
+      "event=resolver found=true",
+      "event=before enabled=false running=false online=false",
+      "event=aidl_start_returned activity_visible=false",
+      "event=after enabled=true running=true online=true ready=true",
+      "result=passed"
+    ],
+    "phone_focus": "home",
+    "coordinator_online": true
+  },
+  "original_chrome_grant_after_first": true,
+  "on_exempt_cold_background_repeat": {
+    "events": [
+      "event=caller_service_started",
+      "event=activity_stopped",
+      "event=background_bind activity_visible=false elapsed_ms=18001 importance=300",
+      "event=resolver found=true",
+      "event=before enabled=false running=false online=false",
+      "event=aidl_start_returned activity_visible=false",
+      "event=after enabled=true running=true online=true ready=true",
+      "result=passed"
+    ],
+    "phone_focus": "home",
+    "coordinator_online": true
+  },
+  "original_chrome_grant_after_repeat": true,
+  "on_default_battery_cold_background": {
+    "events": [
+      "event=caller_service_started",
+      "event=activity_stopped",
+      "event=background_bind activity_visible=false elapsed_ms=18000 importance=300",
+      "event=resolver found=true",
+      "event=before enabled=false running=false online=false",
+      "result=android_start_restricted"
+    ],
+    "phone_focus": "home",
+    "coordinator_online": false
+  },
+  "original_android_exemption_restored_and_read_back": true,
+  "original_autostart_restored_and_read_back": true,
+  "original_browser_grant_revoked": true,
+  "scoped_packages_and_reverse_gone": true,
+  "power_restored": true
+}

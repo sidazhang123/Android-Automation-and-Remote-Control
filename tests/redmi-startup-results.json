@@ -1,0 +1,53 @@
+{
+  "target": "Redmi Note 10 / Android 13 / MIUI 14",
+  "network": "Windows loopback HTTPS plus isolated USB reverse",
+  "test_apk_version_code": 4,
+  "fresh_install_required_opt_in": true,
+  "first_pair_online": true,
+  "configured_launcher_cold": {
+    "offline_and_pid_absent_before": true,
+    "online": true,
+    "online_observed_ms": 3547
+  },
+  "original_chrome_grant_can_select_restarted_phone": true,
+  "warm_background_caller": {
+    "events": [
+      "event=caller_service_started",
+      "event=activity_stopped",
+      "event=background_bind activity_visible=false elapsed_ms=18000 importance=300",
+      "event=resolver found=true",
+      "event=before enabled=true running=true online=true",
+      "event=aidl_start_returned activity_visible=false",
+      "event=after enabled=true running=true online=true ready=true",
+      "result=passed"
+    ],
+    "phone_focus": "home",
+    "coordinator_online": true
+  },
+  "cold_background_caller": {
+    "events": [
+      "event=caller_service_started",
+      "event=activity_stopped",
+      "event=background_bind activity_visible=false elapsed_ms=18001 importance=300",
+      "event=resolver found=true",
+      "result=bind_rejected"
+    ],
+    "phone_focus": "home",
+    "coordinator_online": false,
+    "package_scoped_system_denial_count": 0
+  },
+  "cold_visible_caller": {
+    "events": [
+      "event=caller_service_started",
+      "event=visible_bind activity_visible=true elapsed_ms=0 importance=100",
+      "event=resolver found=true",
+      "result=bind_rejected"
+    ],
+    "phone_focus": "caller",
+    "coordinator_online": false,
+    "package_scoped_system_denial_count": 0
+  },
+  "original_browser_grant_revoked": true,
+  "scoped_packages_and_reverse_gone": true,
+  "power_restored": true
+}

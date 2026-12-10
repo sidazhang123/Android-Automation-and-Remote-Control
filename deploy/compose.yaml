@@ -1,0 +1,45 @@
+name: rc-isolated-v1
+services:
+  rtc:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: "no"
+    read_only: true
+    mem_limit: 500000000
+    memswap_limit: 500000000
+    cpus: 0.75
+    pids_limit: 160
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, SETUID, SETGID, SETPCAP, CHOWN, DAC_OVERRIDE]
+    tmpfs: ["/run/remote-control:rw,nosuid,nodev,noexec,size=4m", "/tmp:rw,nosuid,nodev,noexec,size=16m"]
+    environment:
+      RC_PUBLISH_IP: "${RC_PUBLISH_IP:-127.0.0.1}"
+      RC_ORIGIN: "${RC_ORIGIN:-http://127.0.0.1:8787}"
+      RC_STUN_URLS: "${RC_STUN_URLS:-}"
+      RC_TURN_URLS: "${RC_TURN_URLS:-}"
+      RC_TURN_REALM: "${RC_TURN_REALM:-rtc.invalid}"
+      RC_TURN_PUBLIC_IP: "${RC_TURN_PUBLIC_IP:-}"
+      RC_ENABLE_TLS: "${RC_ENABLE_TLS:-0}"
+      RC_LISTEN: "0.0.0.0:8787"
+      RC_WEB: /srv/remote-control/web
+      RC_DATABASE: /var/lib/remote-control/remote.sqlite
+    ports:
+      - "${RC_PUBLISH_IP:-127.0.0.1}:8787:8787/tcp"
+      - "${RC_PUBLISH_IP:-127.0.0.1}:3478:3478/udp"
+      - "${RC_PUBLISH_IP:-127.0.0.1}:3478:3478/tcp"
+      - "${RC_PUBLISH_IP:-127.0.0.1}:5349:5349/tcp"
+      - "${RC_PUBLISH_IP:-127.0.0.1}:49170-49181:49170-49181/udp"
+    volumes:
+      - state:/var/lib/remote-control
+      - type: bind
+        source: "${RC_SECRET_DIR:?set an existing private directory explicitly}"
+        target: /run/rtc-input
+        read_only: true
+        bind: {create_host_path: false}
+    logging:
+      driver: json-file
+      options: {max-size: "2m", max-file: "2"}
+volumes:
+  state:

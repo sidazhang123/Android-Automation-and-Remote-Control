@@ -1,0 +1,414 @@
+{
+  "cases": [
+    {
+      "mode": "touch",
+      "viewport": [
+        320,
+        568
+      ],
+      "pair": {
+        "viewport": 320,
+        "scroll_width": 320,
+        "overflowing": []
+      },
+      "pair_actions_reachable": true,
+      "session": {
+        "viewport": 320,
+        "scroll_width": 320,
+        "overflowing": []
+      },
+      "disconnect_reachable": true,
+      "echo": [
+        {
+          "source": [
+            180,
+            320
+          ],
+          "rendered": [
+            189,
+            336
+          ],
+          "screen_fits": true,
+          "expected_and_matched_counter": 1
+        },
+        {
+          "source": [
+            320,
+            180
+          ],
+          "rendered": [
+            272,
+            153
+          ],
+          "screen_fits": true,
+          "expected_and_matched_counter": 2
+        }
+      ],
+      "expanded": {
+        "viewport": 320,
+        "scroll_width": 320,
+        "overflowing": []
+      },
+      "unreachable": []
+    },
+    {
+      "mode": "touch",
+      "viewport": [
+        360,
+        800
+      ],
+      "pair": {
+        "viewport": 360,
+        "scroll_width": 360,
+        "overflowing": []
+      },
+      "pair_actions_reachable": true,
+      "session": {
+        "viewport": 360,
+        "scroll_width": 360,
+        "overflowing": []
+      },
+      "disconnect_reachable": true,
+      "echo": [
+        {
+          "source": [
+            180,
+            320
+          ],
+          "rendered": [
+            270,
+            480
+          ],
+          "screen_fits": true,
+          "expected_and_matched_counter": 3
+        },
+        {
+          "source": [
+            320,
+            180
+          ],
+          "rendered": [
+            312,
+            176
+          ],
+          "screen_fits": true,
+          "expected_and_matched_counter": 4
+        }
+      ],
+      "expanded": {
+        "viewport": 360,
+        "scroll_width": 360,
+        "overflowing": []
+      },
+      "unreachable": []
+    },
+    {
+      "mode": "touch",
+      "viewport": [
+        390,
+        844
+      ],
+      "pair": {
+        "viewport": 390,
+        "scroll_width": 390,
+        "overflowing": []
+      },
+      "pair_actions_reachable": true,
+      "session": {
+        "viewport": 390,
+        "scroll_width": 390,
+        "overflowing": []
+      },
+      "disconnect_reachable": true,
+      "echo": [
+        {
+          "source": [
+            180,
+            320
+          ],
+          "rendered": [
+            285,
+            507
+          ],
+          "screen_fits": true,
+          "expected_and_matched_counter": 5
+        },
+        {
+          "source": [
+            320,
+            180
+          ],
+          "rendered": [
+            342,
+            192
+          ],
+          "screen_fits": true,
+          "expected_and_matched_counter": 6
+        }
+      ],
+      "expanded": {
+        "viewport": 390,
+        "scroll_width": 390,
+        "overflowing": []
+      },
+      "unreachable": []
+    },
+    {
+      "mode": "touch",
+      "viewport": [
+        667,
+        375
+      ],
+      "pair": {
+        "viewport": 667,
+        "scroll_width": 667,
+        "overflowing": []
+      },
+      "pair_actions_reachable": true,
+      "session": {
+        "viewport": 667,
+        "scroll_width": 667,
+        "overflowing": []
+      },
+      "disconnect_reachable": true,
+      "echo": [
+        {
+          "source": [
+            180,
+            320
+          ],
+          "rendered": [
+            193,
+            343
+          ],
+          "screen_fits": true,
+          "expected_and_matched_counter": 7
+        },
+        {
+          "source": [
+            320,
+            180
+          ],
+          "rendered": [
+            355,
+            200
+          ],
+          "screen_fits": true,
+          "expected_and_matched_counter": 8
+        }
+      ],
+      "expanded": {
+        "viewport": 667,
+        "scroll_width": 667,
+        "overflowing": []
+      },
+      "unreachable": []
+    },
+    {
+      "mode": "touch",
+      "viewport": [
+        844,
+        390
+      ],
+      "pair": {
+        "viewport": 844,
+        "scroll_width": 844,
+        "overflowing": []
+      },
+      "pair_actions_reachable": true,
+      "session": {
+        "viewport": 844,
+        "scroll_width": 844,
+        "overflowing": []
+      },
+      "disconnect_reachable": true,
+      "echo": [
+        {
+          "source": [
+            180,
+            320
+          ],
+          "rendered": [
+            201,
+            358
+          ],
+          "screen_fits": true,
+          "expected_and_matched_counter": 9
+        },
+        {
+          "source": [
+            320,
+            180
+          ],
+          "rendered": [
+            462,
+            260
+          ],
+          "screen_fits": true,
+          "expected_and_matched_counter": 10
+        }
+      ],
+      "expanded": {
+        "viewport": 844,
+        "scroll_width": 844,
+        "overflowing": []
+      },
+      "unreachable": []
+    },
+    {
+      "mode": "touch",
+      "viewport": [
+        768,
+        1024
+      ],
+      "pair": {
+        "viewport": 768,
+        "scroll_width": 768,
+        "overflowing": []
+      },
+      "pair_actions_reachable": true,
+      "session": {
+        "viewport": 768,
+        "scroll_width": 768,
+        "overflowing": []
+      },
+      "disconnect_reachable": true,
+      "echo": [
+        {
+          "source": [
+            180,
+            320
+          ],
+          "rendered": [
+            267,
+            476
+          ],
+          "screen_fits": true,
+          "expected_and_matched_counter": 11
+        },
+        {
+          "source": [
+            320,
+            180
+          ],
+          "rendered": [
+            392,
+            221
+          ],
+          "screen_fits": true,
+          "expected_and_matched_counter": 12
+        }
+      ],
+      "expanded": {
+        "viewport": 768,
+        "scroll_width": 768,
+        "overflowing": []
+      },
+      "unreachable": []
+    },
+    {
+      "mode": "mouse",
+      "viewport": [
+        1024,
+        768
+      ],
+      "pair": {
+        "viewport": 1024,
+        "scroll_width": 1024,
+        "overflowing": []
+      },
+      "pair_actions_reachable": true,
+      "session": {
+        "viewport": 1024,
+        "scroll_width": 1024,
+        "overflowing": []
+      },
+      "disconnect_reachable": true,
+      "echo": [
+        {
+          "source": [
+            180,
+            320
+          ],
+          "rendered": [
+            198,
+            353
+          ],
+          "screen_fits": true,
+          "expected_and_matched_counter": 1
+        },
+        {
+          "source": [
+            320,
+            180
+          ],
+          "rendered": [
+            627,
+            353
+          ],
+          "screen_fits": true,
+          "expected_and_matched_counter": 2
+        }
+      ],
+      "expanded": {
+        "viewport": 1024,
+        "scroll_width": 1024,
+        "overflowing": []
+      },
+      "unreachable": []
+    },
+    {
+      "mode": "mouse",
+      "viewport": [
+        1440,
+        900
+      ],
+      "pair": {
+        "viewport": 1440,
+        "scroll_width": 1440,
+        "overflowing": []
+      },
+      "pair_actions_reachable": true,
+      "session": {
+        "viewport": 1440,
+        "scroll_width": 1440,
+        "overflowing": []
+      },
+      "disconnect_reachable": true,
+      "echo": [
+        {
+          "source": [
+            180,
+            320
+          ],
+          "rendered": [
+            234,
+            416
+          ],
+          "screen_fits": true,
+          "expected_and_matched_counter": 3
+        },
+        {
+          "source": [
+            320,
+            180
+          ],
+          "rendered": [
+            740,
+            416
+          ],
+          "screen_fits": true,
+          "expected_and_matched_counter": 4
+        }
+      ],
+      "expanded": {
+        "viewport": 1440,
+        "scroll_width": 1440,
+        "overflowing": []
+      },
+      "unreachable": []
+    }
+  ],
+  "chrome": "158.0.8127.108",
+  "issues": []
+}

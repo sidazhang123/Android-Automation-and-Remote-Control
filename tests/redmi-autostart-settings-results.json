@@ -1,0 +1,33 @@
+{
+  "original_autostart": false,
+  "manual_action": null,
+  "off_cold_background": {
+    "events": [
+      "event=caller_service_started",
+      "event=activity_stopped",
+      "event=background_bind activity_visible=false elapsed_ms=18000 importance=300",
+      "event=resolver found=true",
+      "result=bind_rejected"
+    ],
+    "phone_focus": "home",
+    "coordinator_online": false,
+    "package_scoped_system_denial_count": 0
+  },
+  "last_verified_autostart": false,
+  "on_cold_background": {
+    "events": [
+      "event=caller_service_started",
+      "event=activity_stopped",
+      "event=background_bind activity_visible=false elapsed_ms=18000 importance=300",
+      "event=resolver found=true",
+      "event=before enabled=false running=false online=false",
+      "result=android_start_restricted"
+    ],
+    "phone_focus": "home",
+    "coordinator_online": false
+  },
+  "original_autostart_restored_and_read_back": true,
+  "original_browser_grant_revoked": true,
+  "scoped_packages_and_reverse_gone": true,
+  "power_restored": true
+}

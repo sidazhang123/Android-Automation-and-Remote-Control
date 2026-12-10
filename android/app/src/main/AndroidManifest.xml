@@ -1,0 +1,26 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.lowlatency.remote">
+  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="33"/>
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
+  <uses-permission android:name="android.permission.WAKE_LOCK"/>
+  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
+  <application android:label="本人设备远控" android:allowBackup="false" android:usesCleartextTraffic="false" android:extractNativeLibs="true" android:theme="@android:style/Theme.Material.Light">
+    <meta-data android:name="dev.lowlatency.remote.SIGNAL_ORIGIN" android:value="${signalOrigin}"/>
+    <meta-data android:name="dev.lowlatency.remote.LOCAL_ONLY" android:value="${localOnly}"/>
+    <service android:name=".PrivilegedOps" android:exported="false"/>
+    <activity android:name=".TestActivity" android:exported="false"/>
+    <activity android:name=".WakeActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="dev.lowlatency.remote.wake" android:theme="@android:style/Theme.Material.Light.NoActionBar"/>
+    <service android:name=".RemoteIme" android:label="远控文字输入" android:permission="android.permission.BIND_INPUT_METHOD" android:exported="true">
+      <intent-filter><action android:name="android.view.InputMethod"/></intent-filter>
+      <meta-data android:name="android.view.im" android:resource="@xml/remote_ime"/>
+    </service>
+    <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+    <service android:name=".AgentService" android:foregroundServiceType="mediaProjection" android:directBootAware="true" android:exported="false"/>
+    <service android:name=".ApiService" android:exported="true"/>
+    <receiver android:name=".BootReceiver" android:directBootAware="true" android:exported="false"><intent-filter><action android:name="android.intent.action.LOCKED_BOOT_COMPLETED"/><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.USER_UNLOCKED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>
+  </application>
+</manifest>
