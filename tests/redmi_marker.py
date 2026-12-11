@@ -1,4 +1,4 @@
-"""Measure the delivered Chrome remote-control UI against the APK's dedicated 12-bit TestActivity."""
+"""Measure numbered screen echoes on TestActivity. Public-network topology is verified separately."""
 
 import argparse
 import getpass
@@ -235,6 +235,12 @@ INSTALL_MARKER = r"""([marker,button,width,height])=>{
 }"""
 
 
+def open_connection_settings(page):
+    settings = page.locator("details#connection-settings")
+    if not settings.evaluate("el => el.open"):
+        settings.locator("summary").click()
+
+
 def wait_until(page, condition, seconds):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
@@ -269,12 +275,15 @@ def run(args, result):
                 else route.abort(),
             )
             result["stage"] = "pairing"
-            page.goto(args.origin, wait_until="domcontentloaded", timeout=15000)
+            url = args.origin + ("/?test=direct" if args.direct_only else "/")
+            page.goto(url, wait_until="domcontentloaded", timeout=15000)
             if not page.evaluate("window.isSecureContext") or not page.url.startswith(
                 args.origin + "/"
             ):
                 raise Stop("untrusted_browser_context")
-            page.locator("#direct-only").set_checked(args.direct_only)
+            open_connection_settings(page)
+            if not args.direct_only:
+                page.locator("#relay-only").set_checked(args.relay_only)
             phone.require_test_activity()
             page.locator("#pair-code").fill(code)
             code = None
@@ -363,6 +372,9 @@ def run(args, result):
                 "relay",
             ) or not result["rtc"].get("decoded_frames"):
                 raise Stop("selected_path_or_decoded_frame_stats_unavailable")
+            expected_path = "direct" if args.direct_only else "relay" if args.relay_only else None
+            if expected_path and result["rtc"]["path"] != expected_path:
+                raise Stop("selected_path_does_not_match_requested_mode")
             result["stage"] = "complete"
         finally:
             browser.close()
@@ -389,7 +401,9 @@ def main():
         choices=range(500, 15001),
         metavar="500..15000",
     )
-    parser.add_argument("--direct-only", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--direct-only", action="store_true", help="Use the dedicated direct ICE diagnostic page")
+    modes.add_argument("--relay-only", action="store_true", help="Start with TURN using the Web control page")
     parser.add_argument("--headed", action="store_true")
     parser.add_argument(
         "--output", type=Path, help="Write an anonymized JSON result to a new file"
@@ -399,6 +413,8 @@ def main():
         parser.error("Choose a fresh result path")
     result = {
         "test": "redmi_12bit_marker",
+        "outcome_scope": "numbered_screen_echoes",
+        "public_network_acceptance": "unverified",
         "stage": "preflight",
         "requested": args.count,
         "attempted": 0,

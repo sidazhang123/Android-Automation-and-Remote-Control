@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.util.Log;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.CountDownLatch;
@@ -18,6 +19,7 @@ public final class WakeGate {
         final Context app;
         final boolean diagnostic;
         final int attempt = counter.incrementAndGet();
+        final long deadline = SystemClock.elapsedRealtime() + 18_000;
         final CountDownLatch closed = new CountDownLatch(1);
         volatile boolean visible;
         volatile boolean dismissRequested;
@@ -40,6 +42,7 @@ public final class WakeGate {
             result = value;
             closed.countDown();
         }
+        long remaining() { return Math.max(0, deadline-SystemClock.elapsedRealtime()); }
     }
     static volatile Request pending;
     static void cancel() { Request r = pending; if (r != null) r.finish("wake_failed"); }
@@ -58,7 +61,7 @@ public final class WakeGate {
         }
         PowerManager.WakeLock light = power.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "remote-control:session-start");
         try {
-            light.acquire(16000);
+            light.acquire(20000);
             if (power.isInteractive() && !lock.isKeyguardLocked()) {r.trace("verify","woke_without_dismiss");return;}
             if (lock.isKeyguardLocked() && lock.isDeviceSecure()) throw new IllegalStateException("local_unlock_required");
             Intent activity = new Intent(app, WakeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
@@ -66,10 +69,15 @@ public final class WakeGate {
             if (!r.closed.await(900,TimeUnit.MILLISECONDS) && !r.visible) {
                 // Background Activity launches may be deferred. Reuse the local owner-approved
                 // helper for this single fixed component. Credential policy stays with Android.
-                try { if (!RootBridge.get(app).showWakeActivity()) r.finish("wake_failed"); }
+                try {
+                    // The fixed-component launch is itself bounded to three seconds.
+                    IPrivilegedOps ops=RootBridge.get(app,Math.max(1,r.remaining()-3000));
+                    if (r.closed.getCount()!=0 && !r.visible && !ops.showWakeActivity()) r.finish("wake_failed");
+                }
+                catch (java.util.concurrent.TimeoutException timeout) { r.finish("wake_timeout"); }
                 catch (Exception ex) { r.finish("wake_failed"); }
             }
-            if (!r.closed.await(6,TimeUnit.SECONDS)) throw new IllegalStateException("wake_timeout");
+            if (!r.closed.await(r.remaining(),TimeUnit.MILLISECONDS)) throw new IllegalStateException("wake_timeout");
             if (!"ok".equals(r.result)) throw new IllegalStateException(r.result);
             if (!power.isInteractive() || lock.isKeyguardLocked()) throw new IllegalStateException("wake_timeout");
             r.trace("verify",r.dismissRequested?"unlocked_after_dismiss":"woke_without_dismiss");

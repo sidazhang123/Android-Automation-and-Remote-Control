@@ -4,12 +4,14 @@
     <meta charset="utf-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <meta name="theme-color" content="#104b49" />
     <title>设备远控台</title>
-    <link rel="stylesheet" href="./style.css" />
-    <script type="module" src="./main.mjs"></script>
+    <link rel="manifest" href="./app.webmanifest" crossorigin="use-credentials" />
+    <link rel="apple-touch-icon" href="./app-icon-192.png" />
+    <link rel="stylesheet" href="./style.css?v=notify-button-1" />
+    <script type="module" src="./main.mjs?v=quality-prefs-1"></script>
   </head>
   <body>
     <header class="mast">
@@ -19,42 +21,64 @@
         <span class="separator"></span><span class="mast-label">Android</span>
       </div>
     </header>
-    <main class="wrap console pair-first">
-      <aside aria-label="设备与配对">
-        <div class="section-title">
-          <h2>已配对设备</h2>
-          <button id="refresh" type="button" class="quiet">刷新</button>
-        </div>
-        <div id="devices" aria-live="polite"><p>正在读取设备…</p></div>
-        <form id="pair-form" class="pair-form">
-          <h3>连接新设备</h3>
-          <label for="pair-code" id="pair-label">手机上的 8 位配对码</label>
-          <div class="row">
-            <input
-              id="pair-code"
-              type="text"
-              inputmode="numeric"
-              enterkeyhint="go"
-              autocomplete="one-time-code"
-              autocapitalize="off"
-              placeholder="8 位数字"
-              maxlength="64"
-              required
-              spellcheck="false"
-            /><button type="submit" class="primary">连接</button>
+    <main class="wrap console">
+      <aside aria-label="设备与活动">
+        <div class="device-column">
+          <div class="section-title">
+            <div>
+              <h2>已配对设备</h2>
+              <time id="devices-checked" hidden></time>
+            </div>
+            <button id="refresh" type="button" class="quiet">刷新</button>
           </div>
-          <button type="button" class="quiet" id="pair-format">
-            使用旧邀请码
-          </button>
+          <p id="list-error" class="note fetch-error" role="status" hidden></p>
+          <div id="devices" aria-live="polite"><p>正在读取设备…</p></div>
+          <p id="wake-status" role="status" hidden></p>
+          <p id="session-result" role="status" hidden></p>
+          <details id="connection-settings">
+            <summary>连接新设备与中继设置</summary>
+            <form id="pair-form" class="pair-form">
+              <label for="pair-code" id="pair-label">手机上的 8 位配对码</label>
+              <div class="row">
+                <input
+                  id="pair-code"
+                  type="text"
+                  inputmode="numeric"
+                  enterkeyhint="go"
+                  autocomplete="one-time-code"
+                  autocapitalize="off"
+                  placeholder="8 位数字"
+                  maxlength="64"
+                  required
+                  spellcheck="false"
+                /><button type="submit" class="primary">连接</button>
+              </div>
+              <button type="button" class="quiet" id="pair-format">
+                使用旧邀请码
+              </button>
+            </form>
+            <label class="switch" id="relay-preference">
+              <input type="checkbox" id="relay-only" autocomplete="off" aria-describedby="connection-note" />直接使用中继
+            </label>
+            <p class="note" id="connection-note">关闭时先尝试直连，失败后自动使用中继。此选择保存在当前浏览器。</p>
+          </details>
           <p id="account-status" role="status"></p>
-        </form>
-        <label class="switch"
-          ><input type="checkbox" id="direct-only" />仅允许直连</label
-        >
-        <p class="note">关闭此项时，直连失败将自动使用限速中继。</p>
+        </div>
+        <section id="activity-panel" aria-labelledby="activity-title">
+          <h2 id="activity-title">活动日志</h2>
+          <p id="activity-empty" class="note">暂无活动记录</p>
+          <ol id="activity-log" aria-labelledby="activity-title" tabindex="0" hidden></ol>
+        </section>
+        <div class="wake-preferences">
+          <p class="note" id="wake-install" hidden></p>
+          <div id="wake-options" hidden>
+            <p class="note" id="wake-help" hidden>待机手机约每 10 分钟检查一次登记。系统调度或断网可能延迟检查，可稍后回来查看。</p>
+            <button id="wake-notify" type="button" hidden>开启上线通知</button>
+          </div>
+        </div>
       </aside>
       <section class="workspace" aria-labelledby="active-device" hidden>
-        <div class="section-title">
+        <div class="section-title" id="workspace-heading">
           <div>
             <h2 id="active-device">控制会话</h2>
             <p id="session-state" role="status">尚未连接</p>
@@ -76,108 +100,149 @@
             <span>等待设备画面</span>
           </div>
         </div>
-        <dl class="stats">
-          <div>
-            <dt>传输路径</dt>
-            <dd id="route">—</dd>
-          </div>
-          <div>
-            <dt>帧率</dt>
-            <dd id="fps">—</dd>
-          </div>
-          <div>
-            <dt>视频码率</dt>
-            <dd id="bitrate">—</dd>
-          </div>
-          <div>
-            <dt>网络 RTT</dt>
-            <dd id="rtt">—</dd>
-          </div>
-        </dl>
-        <fieldset id="controls" disabled>
-          <legend>远程操作</legend>
-          <div class="key-row">
-            <button type="button" data-key="BACK">返回</button
-            ><button type="button" data-key="HOME">主屏幕</button
-            ><button type="button" data-key="RECENTS">最近应用</button>
-          </div>
-          <form id="text-form">
-            <label for="text">向当前输入框发送文字</label>
-            <div class="row">
-              <input
-                id="text"
-                type="text"
-                maxlength="4096"
-                autocomplete="off"
-              /><button id="send-text" type="submit">发送</button>
-            </div>
-          </form>
-          <details>
-            <summary>画质与网络</summary>
-            <label for="scope">已知的两端网络环境</label
-            ><select id="scope">
-              <option value="">范围待确认</option>
-              <option value="lan">我已确认两端在同一局域网</option>
-              <option value="wan">我已确认两端使用不同网络</option>
-            </select>
-            <form id="quality-form" class="quality-grid">
-              <label
-                >画面长边（px）<input
-                  type="number"
-                  id="edge"
-                  min="240"
-                  max="1920"
-                  step="2"
-                  value="800"
-                  required
-              /></label>
-              <label
-                >帧率（fps）<input
-                  type="number"
-                  id="quality-fps"
-                  min="1"
-                  max="30"
-                  value="15"
-                  required
-              /></label>
-              <label
-                >码率（kbps）<input
-                  type="number"
-                  id="quality-rate"
-                  min="32"
-                  max="5000"
-                  value="700"
-                  required
-              /></label>
-              <button type="submit">应用画质</button>
-            </form>
-          </details>
-          <details>
-            <summary>应用管理</summary>
-            <div class="detail-body">
-              <button type="button" id="list-apps">读取应用列表</button>
-              <div id="apps"></div>
-            </div>
-          </details>
-          <details>
-            <summary>共享目录文件</summary>
-            <div class="detail-body" id="files">
-              <label for="upload">上传到手机</label
-              ><input type="file" id="upload" />
-              <div class="row actions">
-                <button id="list-files" type="button">读取目录</button
-                ><button type="button" id="cancel-file" disabled>
-                  取消传输
-                </button>
+        <div id="mobile-hud">
+          <p id="overlay-status" role="status"></p>
+          <button type="button" id="open-tools" aria-haspopup="dialog" aria-controls="mobile-tools" aria-expanded="false" title="打开控制工具，拖动可移位">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 7h6m5 0h7M3 17h10m5 0h3"/><circle cx="11.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
+            工具
+          </button>
+        </div>
+        <div id="tools-home">
+          <div id="tool-content">
+            <dl class="stats">
+              <div>
+                <dt>传输路径</dt>
+                <dd id="route">—</dd>
               </div>
-              <div id="file-list"></div>
-              <p id="file-status" role="status"></p>
-              <a id="save-file" hidden download>保存已校验的文件</a>
-            </div>
-          </details>
-        </fieldset>
-        <p id="action-status" role="status"></p>
+              <div>
+                <dt>帧率</dt>
+                <dd id="fps">—</dd>
+              </div>
+              <div>
+                <dt>视频码率</dt>
+                <dd id="bitrate">—</dd>
+              </div>
+              <div>
+                <dt>网络 RTT</dt>
+                <dd id="rtt">—</dd>
+              </div>
+            </dl>
+            <fieldset id="controls" disabled>
+              <legend>远程操作</legend>
+              <div class="key-row">
+                <button type="button" data-key="BACK">返回</button
+                ><button type="button" data-key="HOME">主屏幕</button
+                ><button type="button" data-key="RECENTS">最近应用</button>
+              </div>
+              <form id="text-form">
+                <label for="text">向当前输入框发送文字</label>
+                <div class="row">
+                  <input
+                    id="text"
+                    type="text"
+                    maxlength="4096"
+                    autocomplete="off"
+                  /><button id="send-text" type="submit">发送</button>
+                </div>
+                <p id="text-status" class="note" role="status"></p>
+              </form>
+              <details id="network-tools">
+                <summary>画质与网络</summary>
+                <label for="scope">直连路径备注（仅本次连接）</label
+                ><select id="scope">
+                  <option value="">范围待确认</option>
+                  <option value="lan">我已确认两端在同一局域网</option>
+                  <option value="wan">我已确认两端使用不同网络</option>
+                </select>
+                <form id="quality-form" class="quality-grid">
+                  <label
+                    >画面长边（px）<input
+                      type="number"
+                      id="edge"
+                      min="240"
+                      max="1920"
+                      step="2"
+                      value="800"
+                      required
+                  /></label>
+                  <label
+                    >帧率（fps）<input
+                      type="number"
+                      id="quality-fps"
+                      min="1"
+                      max="30"
+                      value="15"
+                      required
+                  /></label>
+                  <label
+                    >码率（kbps）<input
+                      type="number"
+                      id="quality-rate"
+                      min="32"
+                      max="5000"
+                      value="700"
+                      required
+                  /></label>
+                  <button type="submit">保存并应用</button>
+                </form>
+                <p class="note" id="quality-target"></p>
+                <button type="button" id="quality-auto">恢复自动画质</button>
+              </details>
+              <details>
+                <summary>应用管理</summary>
+                <div class="detail-body">
+                  <button type="button" id="list-apps">读取应用列表</button>
+                  <div id="apps"></div>
+                </div>
+              </details>
+              <details>
+                <summary>共享目录文件</summary>
+                <div class="detail-body" id="files">
+                  <label for="upload">上传到手机</label
+                  ><input type="file" id="upload" />
+                  <div class="row actions">
+                    <button id="list-files" type="button">读取目录</button
+                    ><button type="button" id="cancel-file" disabled>
+                      取消传输
+                    </button>
+                  </div>
+                  <div id="file-list"></div>
+                  <p id="file-status" role="status"></p>
+                  <a id="save-file" hidden download>保存已校验的文件</a>
+                </div>
+              </details>
+              <button type="button" id="shutdown" aria-haspopup="dialog" aria-controls="shutdown-dialog" disabled>关机</button>
+            </fieldset>
+            <p id="action-status" role="status"></p>
+          </div>
+        </div>
       </section>
+      <div id="report-home">
+      <details id="direct-report" hidden>
+        <summary>公网直连诊断</summary>
+        <pre id="direct-output">配对并选择设备后开始采集。</pre>
+        <button id="copy-report" type="button" disabled>复制诊断摘要</button>
+        <span id="copy-feedback" role="status"></span>
+      </details>
+      </div>
     </main>
+    <dialog id="mobile-tools" aria-labelledby="tools-title">
+      <div class="sheet-heading">
+        <div><h2 id="tools-title">控制工具</h2><p id="tools-target"></p></div>
+        <button id="close-tools" type="button" autofocus>收起</button>
+      </div>
+      <div id="sheet-body"></div>
+      <div id="sheet-actions">
+        <button type="button" id="toggle-fullscreen" hidden>进入全屏</button>
+      </div>
+    </dialog>
+    <dialog id="shutdown-dialog" aria-labelledby="shutdown-title" aria-describedby="shutdown-message">
+      <h2 id="shutdown-title">关闭设备电源？</h2>
+      <p id="shutdown-message" role="status"></p>
+      <div class="shutdown-actions">
+        <button type="button" id="shutdown-cancel" autofocus>取消</button>
+        <button type="button" id="shutdown-confirm">确认关机</button>
+      </div>
+    </dialog>
   </body>
 </html>

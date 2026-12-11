@@ -9,6 +9,9 @@ import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.os.Binder;
 import android.os.IBinder;
+import android.os.Bundle;
+import android.os.PowerManager;
+import android.os.SystemClock;
 import android.view.Display;
 import android.view.Surface;
 import com.topjohnwu.superuser.ipc.RootService;
@@ -18,6 +21,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 
 /** Local, caller-checked Binder. There is no network listener or shell command dispatcher. */
 public final class PrivilegedOps extends RootService {
@@ -43,10 +48,66 @@ public final class PrivilegedOps extends RootService {
     private void closeDisplay() {
         IBinder token = displayToken;
         displayToken = null;
+        destroyDisplay(token);
+    }
+    private void destroyDisplay(IBinder token) {
         if (token != null) try { compositor("destroyDisplay", new Class<?>[]{IBinder.class}, token); }
         catch (ReflectiveOperationException ignored) {} catch (Exception ignored) {}
     }
     private final IPrivilegedOps.Stub api = new IPrivilegedOps.Stub() {
+        @Override public boolean isRootProcess() {
+            verifyCaller();
+            return android.os.Process.myUid() == 0;
+        }
+        @Override public long lastUserActivity() {
+            verifyCaller();
+            long calling = Binder.clearCallingIdentity();
+            try {
+                Process process = new ProcessBuilder("/system/bin/dumpsys", "-t", "2", "power")
+                    .redirectErrorStream(true).start();
+                try (BufferedReader lines = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+                    long latest = ScreenStandby.lastUserActivity(lines);
+                    return process.waitFor(1, TimeUnit.SECONDS) && process.exitValue() == 0 ? latest : -1;
+                } finally { process.destroy(); }
+            } catch (Exception unavailable) { return -1; }
+            finally { Binder.restoreCallingIdentity(calling); }
+        }
+        @Override public boolean sleepAndLock() {
+            verifyCaller();
+            long calling = Binder.clearCallingIdentity();
+            try {
+                PowerManager power = getSystemService(PowerManager.class);
+                // Sleep is idempotent, including when the owner already pressed the power button.
+                try {
+                    PowerManager.class.getMethod("goToSleep", long.class).invoke(power, SystemClock.uptimeMillis());
+                } catch (ReflectiveOperationException unavailable) {
+                    Process key = new ProcessBuilder("/system/bin/input", "keyevent", "KEYCODE_SLEEP").start();
+                    try { if (!key.waitFor(2, TimeUnit.SECONDS) || key.exitValue() != 0) return false; }
+                    finally { key.destroy(); }
+                }
+                Object wm = Class.forName("android.view.WindowManagerGlobal").getMethod("getWindowManagerService").invoke(null);
+                Class.forName("android.view.IWindowManager").getMethod("lockNow", Bundle.class)
+                    .invoke(wm, new Object[]{null});
+                return true;
+            } catch (Exception unavailable) { return false; }
+            finally { Binder.restoreCallingIdentity(calling); }
+        }
+        @Override public boolean requestShutdown() {
+            verifyCaller();
+            if (android.os.Process.myUid() != 0) return false;
+            long calling = Binder.clearCallingIdentity();
+            try {
+                PowerManager power = getSystemService(PowerManager.class);
+                // The paired controller confirms before sending. Let Android run its orderly shutdown.
+                PowerManager.class.getMethod("shutdown", boolean.class, String.class, boolean.class)
+                    .invoke(power, false, "userrequested", false);
+                return true;
+            } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                return false;
+            } finally {
+                Binder.restoreCallingIdentity(calling);
+            }
+        }
         @Override public boolean showWakeActivity() {
             verifyCaller();
             long calling = Binder.clearCallingIdentity();
@@ -61,30 +122,43 @@ public final class PrivilegedOps extends RootService {
         }
         @Override public synchronized boolean mirror(Surface destination, int width, int height) {
             verifyCaller();
+            return configureMirror(destination,width,height,false);
+        }
+        private boolean configureMirror(Surface destination, int width, int height, boolean keepPrevious) {
             long calling = Binder.clearCallingIdentity();
+            IBinder next = null;
             try {
                 if (destination == null || !destination.isValid() || width < 2 || height < 2 || width > 4096 || height > 4096) return false;
-                touch.reset();
-                closeDisplay();
+                if (!keepPrevious) { touch.reset(); closeDisplay(); }
                 Point size = dimensions();
                 int layer = (int)Display.class.getMethod("getLayerStack").invoke(display());
-                displayToken = (IBinder)compositor("createDisplay", new Class<?>[]{String.class, boolean.class}, "Remote Control", false);
-                if (displayToken == null) return false;
+                next = (IBinder)compositor("createDisplay", new Class<?>[]{String.class, boolean.class}, "Remote Control", false);
+                if (next == null) return false;
                 compositor("openTransaction", NO_ARGS);
                 try {
-                    compositor("setDisplaySurface", new Class<?>[]{IBinder.class,Surface.class}, displayToken,destination);
+                    compositor("setDisplaySurface", new Class<?>[]{IBinder.class,Surface.class}, next,destination);
                     compositor("setDisplayProjection", new Class<?>[]{IBinder.class,int.class,Rect.class,Rect.class},
-                        displayToken,0,new Rect(0,0,size.x,size.y),new Rect(0,0,width,height));
-                    compositor("setDisplayLayerStack", new Class<?>[]{IBinder.class,int.class},displayToken,layer);
+                        next,0,new Rect(0,0,size.x,size.y),new Rect(0,0,width,height));
+                    compositor("setDisplayLayerStack", new Class<?>[]{IBinder.class,int.class},next,layer);
                 } finally { compositor("closeTransaction", NO_ARGS); }
+                destroyDisplay(displayToken);
+                displayToken = next;
                 return true;
             } catch (Exception ex) {
-                closeDisplay();
+                destroyDisplay(next);
                 return false;
             } finally {
                 if (destination != null) destination.release();
                 Binder.restoreCallingIdentity(calling);
             }
+        }
+        @Override public synchronized boolean refreshMirrorIfIdle(Surface destination, int width, int height) {
+            verifyCaller();
+            if (touch.hasActiveContacts()) {
+                if (destination != null) destination.release();
+                return false;
+            }
+            return configureMirror(destination, width, height, true);
         }
         @Override public synchronized void stopMirror() {
             verifyCaller();
@@ -107,7 +181,10 @@ public final class PrivilegedOps extends RootService {
                 switch (request.getString("type")) {
                     case "touch": touch.update(request, dimensions()); break;
                     case "key": touch.key(request.getString("key")); break;
-                    case "text": touch.text(request.getString("text")); break;
+                    case "text":
+                        if (!touch.text(request.getString("text")))
+                            return response.put("ok",false).put("code","text_not_mappable").toString();
+                        break;
                     case "apps": response.put("type","apps").put("items",apps()); break;
                     case "app": manage(request.getString("action"), request.getString("packageName")); break;
                     default: throw new IllegalArgumentException("Unsupported command");

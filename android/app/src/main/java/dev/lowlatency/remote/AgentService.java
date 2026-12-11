@@ -18,11 +18,12 @@ public class AgentService extends Service {
     static volatile AgentService current;
     private volatile boolean online, active;
     private static long startPendingUntil;
-    private static final String CHANNEL="visible-control-v1";
+    static final String CHANNEL="visible-control-v1";
     private static final int NOTE=31;
     private final ScheduledThreadPoolExecutor serial=new ScheduledThreadPoolExecutor(1);
     private volatile boolean dying;
     private volatile boolean stopping;
+    private volatile boolean stoppedByOwner;
     private volatile boolean wakePrepared;
     private volatile WebSocketClient socket;
     private RtcSession peer;
@@ -32,6 +33,11 @@ public class AgentService extends Service {
     private ScheduledFuture<?> heartbeat;
     private ScheduledFuture<?> retry;
     private ScheduledFuture<?> handshakeTimeout;
+    // Session and timers are exclusively mutated on serial. An idle signaling retry may
+    // call endLocal again and must leave the original disconnect deadline intact.
+    private ScheduledFuture<?> standbyTimer, mediaTimeout;
+    private ScheduledFuture<?> firstControlTimeout;
+    private long standbyGeneration, mediaLostAt = -1, lastSessionEnd = -1;
     private BroadcastReceiver unlockReceiver;
     private PowerManager.WakeLock activeScreen;
     @SuppressWarnings("deprecation")
@@ -51,6 +57,10 @@ public class AgentService extends Service {
     private synchronized void releaseScreen(){
         if(activeScreen!=null && activeScreen.isHeld())activeScreen.release();
         activeScreen=null;
+    }
+    private synchronized void holdForReconnect(long millis){
+        if(!dying&&!stopping&&!configurationOpen&&activeScreen!=null&&millis>0)
+            activeScreen.acquire(millis+2000);
     }
     static boolean allowed(Context c){return Store.prefs(c).getBoolean("enabled",false);}
     static boolean autoStartOnBoot(Context c){return ServicePreferences.auto(c);}
@@ -104,6 +114,7 @@ public class AgentService extends Service {
         try{
             if(!ServicePreferences.reconcile(c,true))return;
             checkStart(c);
+            if(StandbyAlarm.restoreSleeping(c,false))return;
             if(requestStart(c,true))EventLog.record(c,EventLog.Event.BOOT_START);
         }catch(RuntimeException restricted){
             recordStartFailure(c,restricted,EventLog.Event.BOOT_BLOCKED);
@@ -114,6 +125,7 @@ public class AgentService extends Service {
         try{
             if(!ServicePreferences.shouldRestore(c,opened))return null;
             checkStart(c);
+            if(!opened&&StandbyAlarm.restoreSleeping(c,true))return null;
             AgentService service=current;
             if(service!=null&&!service.dying&&!service.stopping)return null;
             if(!allowed(c)){
@@ -130,15 +142,17 @@ public class AgentService extends Service {
     }
     static synchronized void disable(Context c){
         ServicePreferences.runtime(c,false);startPendingUntil=0;
+        StandbyAlarm.cancel(c);
         AgentService service=current;
-        if(service!=null){service.stopping=true;if(service.active){WakeGate.cancel();service.releaseScreen();}}
+        if(service!=null){service.stoppedByOwner=true;service.stopping=true;if(service.active)WakeGate.cancel();service.releaseScreen();}
         c.stopService(new Intent(c,AgentService.class));projection=null;
+        StandbyAlarm.reportStop(c);
         EventLog.record(c,EventLog.Event.STOP_REQUESTED);
     }
     static JSONObject status(Context c){
         AgentService s=current;boolean alive=s!=null&&!s.dying&&!s.stopping,enabled=allowed(c);
         return Json.of("version",1,"enabled",enabled,"autoStartOnBoot",autoStartOnBoot(c),"running",alive,
-            "coordinatorConnected",alive&&s.online,"sessionActive",alive&&s.active,
+            "coordinatorConnected",alive&&s.online,"sessionActive",alive&&s.active,"deepStandby",enabled&&StandbyAlarm.ticket(c)>0,
             "readyForConnection",enabled&&alive&&!s.active&&s.authenticatedLink()&&!OwnerScreen.protectedOwner(c),
             "lastError",Store.prefs(c).getString("lastError",""));
     }
@@ -150,14 +164,22 @@ public class AgentService extends Service {
         configurationOpen=true;WakeGate.cancel();
         AgentService service=current;
         if(service!=null)service.releaseScreen();
-        if(service!=null) service.post(()->{if(service.peer!=null)service.end("手机主人正在配置");});
+        if(service!=null) service.post(()->{
+            if(service.standbyTimer!=null&&service.lastSessionEnd>=0){
+                // 保护本机操作，保留原定的网络休眠时刻。
+                service.lastSessionEnd=-1;
+                service.releaseScreen();
+                RootBridge.close();
+            }
+            if(service.peer!=null)service.end(SessionEnd.LOCAL_PERMISSION);
+        });
     }
     void post(Runnable f){if(!dying)try{serial.execute(()->{if(!dying)f.run();});}catch(RejectedExecutionException ignored){}}
     private void notifyState(){
         if(dying||current!=this)return;
         PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,AgentService.class).setAction("STOP"),PendingIntent.FLAG_IMMUTABLE);
-        Notification note=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_upload).setContentTitle(active?"正在远程控制本机":"本人设备远控服务").setContentText(active?"正在共享屏幕；可随时停止":online?"已连接协调服务器":"正在等待网络").setOngoing(true).setContentIntent(open).addAction(0,"停止",stop).build();
+        Notification note=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_upload).setContentTitle(active?"正在远程控制本机":"远程协助待连接").setContentText(active?"正在共享屏幕；可随时停止":online?"已连接协调服务器":"正在等待网络").setOngoing(true).setContentIntent(open).addAction(0,"停止",stop).build();
         startForeground(NOTE,note);
     }
     public void onCreate(){
@@ -195,25 +217,34 @@ public class AgentService extends Service {
         if(dying){stopSelf();return START_NOT_STICKY;}
         if(i!=null&&"STOP".equals(i.getAction())){disable(this);stopSelf();return START_NOT_STICKY;}
         if(!ServicePreferences.reconcile(this,false)){stopSelf();return START_NOT_STICKY;}
-        stopping=false;
-        post(()->{if(socket==null)connect();});return START_STICKY;
+        // 系统在服务退出与进程回收的交界重建时，继续已登记的深待机。
+        if(i==null&&StandbyAlarm.ticket(this)>0){stopSelf();return START_NOT_STICKY;}
+        stopping=false;stoppedByOwner=false;
+        post(()->{
+            if(!active&&standbyTimer==null)armFastWindow(-1);
+            if(socket==null)connect();
+        });return START_STICKY;
     }
     private void connect(){
         if(dying||stopping||!allowed(this)||socket!=null)return;
         if(retry!=null){retry.cancel(false);retry=null;}
         try {
             Enrollment.ensure(this);
-            if(dying||!allowed(this))return;
             String origin=Enrollment.origin(this);String auth=DeviceKey.token(this);
+            final long revision;
+            synchronized(AgentService.class){
+                if(dying||stopping||current!=this||!allowed(this))return;
+                revision=ServicePreferences.nextStandbyRevision(this);
+            }
             java.util.concurrent.atomic.AtomicBoolean rejected=new java.util.concurrent.atomic.AtomicBoolean();
-            WebSocketClient client=new WebSocketClient(URI.create("wss"+origin.substring(5)+"/ws"),new DeviceHandshake(rejected),Collections.singletonMap("Authorization","Bearer "+auth),10000) {
+            WebSocketClient client=new WebSocketClient(URI.create("wss"+origin.substring(5)+"/ws?standbyRevision="+revision),new DeviceHandshake(rejected),Collections.singletonMap("Authorization","Bearer "+auth),10000) {
                 @Override public void onOpen(ServerHandshake h){post(()->{if(socket!=this)return;cancelHandshakeTimeout();online=true;failures=0;lastRx=SystemClock.elapsedRealtime();lastPing=lastRx;error("");EventLog.record(AgentService.this,EventLog.Event.COORDINATOR_ONLINE);notifyState();});}
                 @Override public void onMessage(String data){
                     if(data.length()>256*1024){close();return;}
-                    try{JSONObject m=new JSONObject(data);if(socket==this&&"end".equals(m.optString("type"))){endedSid=m.optString("sessionId");if(endedSid.equals(sid)){WakeGate.cancel();releaseScreen();}}}catch(JSONException ignored){}
+                    try{JSONObject m=new JSONObject(data);if(socket==this&&"end".equals(m.optString("type"))){endedSid=m.optString("sessionId");if(endedSid.equals(sid))WakeGate.cancel();}}catch(JSONException ignored){}
                     post(()->{if(socket!=this)return;lastRx=SystemClock.elapsedRealtime();handle(data);});
                 }
-                @Override public void onClose(int code,String reason,boolean remote){if(socket==this){WakeGate.cancel();releaseScreen();}post(()->{
+                @Override public void onClose(int code,String reason,boolean remote){if(socket==this)WakeGate.cancel();post(()->{
                     if(socket!=this)return;
                     if(rejected.get()&&allowed(AgentService.this)){
                         EventLog.record(AgentService.this,EventLog.Event.IDENTITY_ERROR);
@@ -224,7 +255,10 @@ public class AgentService extends Service {
                 });}
                 @Override public void onError(Exception ex){post(()->{if(socket==this)error("协调连接异常，请检查网络和设备授权");});}
             };
-            client.setConnectionLostTimeout(0);socket=client;client.connect();
+            synchronized(AgentService.class){
+                if(dying||stopping||current!=this||!allowed(this)||ServicePreferences.standbyRevision(this)!=revision)return;
+                client.setConnectionLostTimeout(0);socket=client;client.connect();
+            }
             handshakeTimeout=serial.schedule(()->{
                 if(socket!=client||online)return;
                 abortTransport(client);dropped();
@@ -256,7 +290,7 @@ public class AgentService extends Service {
         if(!allowed(this)){stopSelf();return;}
         if(socket!=null&&socket.isOpen()){
             long t=SystemClock.elapsedRealtime();
-            if(!canOperate()&&peer!=null){end(secureLocked()?"local_unlock_required":"local-permission");return;}
+            if(!canOperate()&&peer!=null){end(secureLocked()?SessionEnd.LOCAL_UNLOCK:SessionEnd.LOCAL_PERMISSION);return;}
             if(t-lastRx>(active?20000:90000)){abortTransport(socket);dropped();return;}
             if(active)keepActiveScreen();
             if(t-lastPing>=(active?5000:30000)){send(Json.of("type","ping"));lastPing=t;}
@@ -271,18 +305,142 @@ public class AgentService extends Service {
         },active?5:30,TimeUnit.SECONDS);
     }
     void send(JSONObject msg){if(socket!=null&&socket.isOpen()) try{socket.send(msg.toString());} catch(RuntimeException ignored){}}
-    void failure(RtcSession who,String reason){if(peer==who)end(reason);}
-    void end(String reason){
-        if(!sid.isEmpty())send(Json.of("type","end","sessionId",sid,"reason",reason));
-        error(reason);endLocal();notifyState();
+    void failure(RtcSession who,SessionEnd reason){if(peer==who)end(reason);}
+    boolean canControl(RtcSession who){return active && peer==who && canOperate();}
+    void controlReady(RtcSession who){
+        if(peer==who&&firstControlTimeout!=null){
+            firstControlTimeout.cancel(false);
+            firstControlTimeout=null;
+        }
+    }
+    private void clearMediaTimeout(){
+        if(mediaTimeout!=null)mediaTimeout.cancel(false);
+        mediaTimeout=null;mediaLostAt=-1;
+    }
+    void mediaLink(RtcSession who,boolean connected){
+        if(peer!=who)return;
+        if(connected){clearMediaTimeout();return;}
+        if(mediaLostAt>=0)return;
+        mediaLostAt=SystemClock.uptimeMillis();
+        mediaTimeout=serial.schedule(()->{
+            if(peer==who)end(who.timeoutCause(SessionEnd.MEDIA_DISCONNECTED));
+        },ScreenStandby.MEDIA_LOSS_MS,TimeUnit.MILLISECONDS);
+    }
+    private void cancelStandby(boolean closeBinding){
+        standbyGeneration++;
+        if(standbyTimer!=null)standbyTimer.cancel(false);
+        standbyTimer=null;
+        releaseScreen();
+        if(closeBinding)RootBridge.close();
+    }
+    private boolean canEnterStandby(){
+        return !dying&&!stopping&&!active&&current==this&&allowed(this)
+            &&!configurationOpen&&!OwnerScreen.protectedOwner(this);
+    }
+    /** 为开机、收到待机请求或结束会话建立一次五分钟窗口；普通重连不延长这个期限。 */
+    private void armFastWindow(long endedAt){
+        synchronized(AgentService.class){
+            if(dying||stopping||active||!allowed(this))return;
+            if(standbyTimer!=null)standbyTimer.cancel(false);
+            long delay=endedAt<0?ScreenStandby.GRACE_MS:ScreenStandby.remaining(endedAt,SystemClock.uptimeMillis());
+            lastSessionEnd=endedAt;
+            StandbyAlarm.cancel(this);
+            long ticket=StandbyAlarm.schedule(this,false,delay);
+            ++standbyGeneration;
+            standbyTimer=serial.schedule(()->fastWindowExpired(this,ticket),delay,TimeUnit.MILLISECONDS);
+            // 入队后先让 connect() 发起异步 WSS。深待机闹钟的空检查不会走这个入口。
+            post(()->{
+                if(!active&&!stopping&&allowed(this)&&current==this&&StandbyAlarm.ticket(this)==ticket
+                    &&SystemClock.elapsedRealtime() < -ticket)RtcSession.prewarm(getApplicationContext());
+            });
+        }
+    }
+    /** 两个时钟共享一个代次。进程已被回收时由系统闹钟直接接管待机。 */
+    static synchronized void fastWindowExpired(Context context,long ticket){
+        if(StandbyAlarm.ticket(context)!=ticket||ticket>=0||!allowed(context))return;
+        AgentService service=current;
+        if(service!=null&&!service.dying&&!service.stopping){
+            service.post(()->{
+                if(!service.active&&StandbyAlarm.ticket(service)==ticket)
+                    service.finishStandby(service.standbyGeneration,service.lastSessionEnd);
+            });
+        }else{
+            StandbyAlarm.enter(context);
+        }
+    }
+    /** 只有同一轮检查仍有效，才能在手机保持息屏时短暂重建信令。 */
+    static synchronized void startPendingWake(Context context,long ticket,long revision){
+        if(ticket!=StandbyAlarm.ticket(context)||ServicePreferences.standbyRevision(context)!=revision||!allowed(context))return;
+        try{checkStart(context);requestStart(context,true);}
+        catch(RuntimeException failure){recordStartFailure(context,failure,EventLog.Event.START_FAILED);}
+    }
+    /** 安排下一次系统检查后，停掉前台服务及所有连接和执行器。 */
+    private void sleepTransport(){
+        synchronized(AgentService.class){
+            if(dying||stopping||active||current!=this||!allowed(this))return;
+            stopping=true;
+            StandbyAlarm.enter(this);
+            WebSocketClient previous=socket;socket=null;online=false;
+            if(previous!=null)abortTransport(previous);
+            stopSelf();
+        }
+    }
+    private void finishStandby(long generation,long endedAt){
+        if(generation!=standbyGeneration)return;
+        PowerManager power=getSystemService(PowerManager.class);
+        IPrivilegedOps ops=RootBridge.connected();
+        long activity=-1;
+        if(endedAt>=0&&canEnterStandby()&&ops!=null&&power.isInteractive()){
+            try{activity=ops.lastUserActivity();}catch(RemoteException ignored){}
+        }
+        final long lastActivity=activity;
+        // A reconnect or local settings action arriving during the power-state read goes first.
+        post(()->{
+            if(generation!=standbyGeneration)return;
+            try{
+                if(endedAt<0||!canEnterStandby()||!power.isInteractive())return;
+                if(lastActivity>endedAt){
+                    EventLog.record(this,EventLog.Event.STANDBY_LOCAL_USE);return;
+                }
+                // Releasing a dim lock can immediately let the ordinary screen timeout fire.
+                // Still ask Android to lock explicitly even if it just went to sleep.
+                releaseScreen();
+                boolean slept=lastActivity>=0&&ops!=null&&ops.sleepAndLock();
+                EventLog.record(this,slept?EventLog.Event.STANDBY_SLEEP:EventLog.Event.STANDBY_FAILED);
+            }catch(RemoteException failure){EventLog.record(this,EventLog.Event.STANDBY_FAILED);}
+            finally{cancelStandby(lastSessionEnd>=0);sleepTransport();}
+        });
+    }
+    /** 只让当前会话的首个本机结束原因上行；远端已结束时不回报清理产生的错误。 */
+    private void reportEnd(SessionEnd reason){
+        if(sid.isEmpty()||endedSid.equals(sid))return;
+        endedSid=sid;
+        android.util.Log.i("RemoteSession","end_cause="+reason.code);
+        send(Json.of("type","end","sessionId",sid,"reason",reason.code));
+    }
+    void end(SessionEnd reason){
+        reportEnd(reason);error(reason.label);endLocal();notifyState();
     }
     private void endLocal(){
         boolean accepted=!sid.isEmpty();
-        if(accepted){WakeGate.cancel();releaseScreen();EventLog.record(this,EventLog.Event.SESSION_ENDED);}
+        long endedAt=mediaLostAt>=0?mediaLostAt:SystemClock.uptimeMillis();
+        clearMediaTimeout();
+        if(firstControlTimeout!=null){firstControlTimeout.cancel(false);firstControlTimeout=null;}
+        boolean grace=accepted&&wakePrepared&&!dying&&!stopping&&!configurationOpen&&allowed(this);
+        if(accepted){
+            WakeGate.cancel();
+            if(grace)holdForReconnect(ScreenStandby.remaining(endedAt,SystemClock.uptimeMillis()));
+            else releaseScreen();
+            EventLog.record(this,EventLog.Event.SESSION_ENDED);
+        }
         wakePrepared=false;
         RtcSession previous=peer;peer=null;sid="";active=false;
-        if(previous!=null)previous.close();else if(accepted)RootDisplay.stop();
-        scheduleHeartbeat();
+        try{
+            if(previous!=null)previous.close(grace);else if(accepted)RootDisplay.stop(grace);
+        }finally{
+            if(accepted)armFastWindow(grace?endedAt:-1);
+            scheduleHeartbeat();
+        }
     }
     private void handle(String data){
         try{
@@ -292,38 +450,56 @@ public class AgentService extends Service {
             if(type.equals("session")){
                 String newId=msg.getString("sessionId");
                 if(newId.equals(endedSid)||!msg.getString("deviceId").equals(Store.prefs(this).getString("id",""))||peer!=null||!authenticatedLink()
-                        ||!OwnerScreen.prepare(this)||newId.equals(endedSid)||!canOperate()){send(Json.of("type","end","sessionId",newId,"reason","device-unavailable"));return;}
+                        ||!OwnerScreen.prepare(this)||newId.equals(endedSid)||!canOperate()){
+                    if(!newId.equals(endedSid))send(Json.of("type","end","sessionId",newId,"reason",SessionEnd.DEVICE_UNAVAILABLE.code));return;
+                }
+                if(standbyTimer!=null)cancelStandby(false);
+                synchronized(AgentService.class){StandbyAlarm.cancel(this);}
                 sid=newId;active=true;EventLog.record(this,EventLog.Event.SESSION_STARTED);scheduleHeartbeat();notifyState();
                 try{WakeGate.prepare(this);}catch(Exception wake){
                     String code=String.valueOf(wake.getMessage());
                     if("local_unlock_required".equals(code))EventLog.record(this,EventLog.Event.WAITING_UNLOCK);
                     else EventLog.record(this,"wake_timeout".equals(code)?EventLog.Event.WAKE_TIMEOUT:EventLog.Event.WAKE_FAILED);
-                    end(Arrays.asList("local_unlock_required","wake_failed","wake_timeout").contains(code)?code:"wake_failed");return;
+                    end(stoppedByOwner?SessionEnd.DEVICE_STOPPED:SessionEnd.wake(code));return;
                 }
                 wakePrepared=true;
-                if(!canOperate()||!newId.equals(sid))throw new IllegalStateException("本地授权状态已改变");
+                if(!canOperate()||!newId.equals(sid))throw new SessionEnd.Failure(SessionEnd.LOCAL_PERMISSION);
                 keepActiveScreen();
-                peer=new RtcSession(this,sid,msg.optBoolean("directOnly",false));
+                boolean directOnly=msg.optBoolean("directOnly",false);
+                boolean gatedRelay=RelaySetup.gated(msg.optBoolean("relayGate",false),msg.optBoolean("relayOnly",false),directOnly);
+                peer=new RtcSession(this,sid,directOnly,msg.optBoolean("relayDiagnostics",false),gatedRelay);
                 peer.open(msg.getJSONArray("iceServers"));
-                if(!canOperate()) {end("authorization-ended");return;}
+                if(!canOperate()) {end(SessionEnd.LOCAL_PERMISSION);return;}
                 EventLog.record(this,EventLog.Event.MEDIA_READY);
+                // Browser direct-only diagnosis has the longest normal setup window (65 s).
+                // A suspended or abandoned client must not keep capture and the screen alive forever.
+                RtcSession waiting=peer;
+                firstControlTimeout=serial.schedule(()->failure(waiting,waiting.timeoutCause(SessionEnd.CONTROL_TIMEOUT)),75,TimeUnit.SECONDS);
                 send(Json.of("type","ready","sessionId",sid));return;
             }
             if(type.equals("error")){error(msg.optString("code","signaling-error"));return;}
             if(peer==null||!sid.equals(msg.optString("sessionId")))return;
             if(type.equals("end")){endLocal();notifyState();return;}
-            if(!canOperate()){end("local-permission");return;}
+            if(!canOperate()){end(SessionEnd.LOCAL_PERMISSION);return;}
             if(type.equals("offer"))peer.offer(msg.getString("sdp"));
             else if(type.equals("candidate"))peer.candidate(msg.getJSONObject("candidate"));
             else if(type.equals("relay"))peer.relay(msg.getJSONArray("iceServers"));
-        }catch(Exception e){end("设备端会话失败："+(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage()));}
+        }catch(SessionEnd.Failure known){end(known.cause);}
+        catch(Exception failure){end(SessionEnd.DEVICE_SESSION_FAILED);}
     }
     public void onDestroy(){
         stopWatchingUnlock();
-        dying=true;if(active){WakeGate.cancel();releaseScreen();}if(current==this)current=null;
+        dying=true;if(active)WakeGate.cancel();releaseScreen();if(current==this)current=null;
         online=false;active=false;projection=null;EventLog.record(this,EventLog.Event.SERVICE_STOPPED);
         serial.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
-        serial.execute(()->{cancelHandshakeTimeout();if(socket!=null)abortTransport(socket);socket=null;endLocal();});
+        serial.execute(()->{cancelHandshakeTimeout();
+            if(stoppedByOwner&&!sid.isEmpty())reportEnd(SessionEnd.DEVICE_STOPPED);
+            if(socket!=null){
+                if(stoppedByOwner&&socket.isOpen())socket.close();
+                else abortTransport(socket);
+            }
+            socket=null;
+            if(standbyTimer!=null)cancelStandby(true);endLocal();});
         serial.shutdown();stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();
     }
     public IBinder onBind(Intent i){return null;}

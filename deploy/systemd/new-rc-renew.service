@@ -1,0 +1,21 @@
+[Unit]
+Description=Renew the Android Web Remote Control IP certificate
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=__PROJECT_ROOT__
+
+[Service]
+Type=oneshot
+Slice=newrc.slice
+User=root
+EnvironmentFile=__PROJECT_ROOT__/config/renew.env
+ExecStart=__PROJECT_ROOT__/bin/new-rc-renew --ip ${RC_PUBLIC_IP} --tls-dir __PROJECT_ROOT__/tls --state __PROJECT_ROOT__/acme --webroot __PROJECT_ROOT__/acme/webroot
+ExecStartPost=/usr/bin/systemctl reload nginx.service
+ExecStartPost=/usr/bin/systemctl try-reload-or-restart new-rc.service
+UMask=0022
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindReadOnlyPaths=__PROJECT_ROOT__/bin/new-rc-renew
+BindPaths=__PROJECT_ROOT__/tls __PROJECT_ROOT__/acme

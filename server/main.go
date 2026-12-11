@@ -9,14 +9,20 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 )
 
 type config struct {
+	portal                                                    *portalAuth
+	portalOrigin, portalHost                                  string
+	deviceSocket                                              string
+	sharedRelayIP                                             net.IP
 	origin, host, listen, dbPath, web, enrollment, turnSecret string
 	secure                                                    bool
 	cert, key                                                 string
@@ -82,10 +88,37 @@ func getConfig() (config, error) {
 	if c.turn, err = iceURLs(os.Getenv("RC_TURN_URLS"), true); err != nil {
 		return c, err
 	}
-	if len(c.turn) > 0 && (len(c.turnSecret) < 32 || c.turnSecret == c.enrollment) {
+	if address := os.Getenv("RC_SHARED_TURN_IP"); address != "" {
+		c.sharedRelayIP = net.ParseIP(address).To4()
+		if c.sharedRelayIP == nil || c.sharedRelayIP.IsUnspecified() || c.sharedRelayIP.IsMulticast() ||
+			!c.secure || c.cert == "" || len(c.turn) != 0 {
+			return c, errors.New("shared TURN requires an IPv4 relay address, HTTPS with a certificate, and no external TURN URLs")
+		}
+	}
+	if (c.sharedRelayIP != nil || len(c.turn) > 0) && (len(c.turnSecret) < 32 || c.turnSecret == c.enrollment) {
 		return c, errors.New("TURN requires a separate secret of at least 32 bytes")
 	}
-	return c, nil
+	c.portal, err = loadPortal(c.secure)
+	if err == nil {
+		err = c.configurePortalOrigin(os.Getenv("RC_PORTAL_ORIGIN"), u)
+	}
+	if err == nil && c.sharedRelayIP != nil {
+		// The embedded relay shares the public controller TLS listener.
+		port := u.Port()
+		if c.portalHost != "" {
+			_, port, err = net.SplitHostPort(c.portalHost)
+		} else if port == "" {
+			port = "443"
+		}
+		c.turn = []string{"turns:" + net.JoinHostPort(u.Hostname(), port) + "?transport=tcp"}
+	}
+	if err == nil {
+		c.deviceSocket = os.Getenv("RC_DEVICE_SOCKET")
+		if p := c.deviceSocket; p != "" && (c.portalHost == "" || !filepath.IsAbs(p) || filepath.Clean(p) != p || filepath.Dir(p) == p) {
+			return c, errors.New("RC_DEVICE_SOCKET requires RC_PORTAL_ORIGIN and an absolute socket file path")
+		}
+	}
+	return c, err
 }
 
 type rateWindow struct {
@@ -93,11 +126,12 @@ type rateWindow struct {
 	until time.Time
 }
 type app struct {
-	cfg     config
-	store   *store
-	hub     *hub
-	ratesMu sync.Mutex
-	rates   map[string]rateWindow
+	wakeAuth wakeAuthorizationCache
+	cfg      config
+	store    *store
+	hub      *hub
+	ratesMu  sync.Mutex
+	rates    map[string]rateWindow
 }
 
 func (a *app) limited(key string, max int) bool {
@@ -252,7 +286,11 @@ func (a *app) pair(w http.ResponseWriter, r *http.Request) {
 		fault(w, 403, "invalid_or_expired_code")
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: "rc_browser", Value: token, Path: "/", MaxAge: 30 * 24 * 3600, HttpOnly: true, Secure: a.cfg.secure, SameSite: http.SameSiteStrictMode})
+	cookiePath := "/"
+	if a.cfg.portal != nil {
+		cookiePath = portalPath + "/"
+	}
+	http.SetCookie(w, &http.Cookie{Name: "rc_browser", Value: token, Path: cookiePath, MaxAge: 30 * 24 * 3600, HttpOnly: true, Secure: a.cfg.secure, SameSite: http.SameSiteStrictMode})
 	respond(w, 200, message{"ok": true, "deviceId": id})
 }
 func (a *app) devices(w http.ResponseWriter, r *http.Request) {
@@ -261,24 +299,37 @@ func (a *app) devices(w http.ResponseWriter, r *http.Request) {
 		fault(w, 401, "unpaired")
 		return
 	}
+	a.hub.mu.Lock()
 	out, err := a.store.list(digest(token))
 	if err != nil {
+		a.hub.mu.Unlock()
 		fault(w, 500, "storage_error")
 		return
 	}
-	a.hub.mu.Lock()
 	for i := range out {
 		out[i].Online = a.hub.devices[out[i].ID] != nil
+		if out[i].Online {
+			out[i].Availability = "connectable"
+			out[i].StandbySeenAt = 0
+		}
 	}
 	a.hub.mu.Unlock()
 	respond(w, 200, message{"devices": out})
 }
 func (a *app) handler() http.Handler {
+	return a.transportHandler(false)
+}
+
+func (a *app) transportHandler(deviceSocket bool) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/device/enroll", a.enroll)
 	mux.HandleFunc("POST /api/device/register", a.register)
 	mux.HandleFunc("POST /api/device/pairing", a.deviceAction)
 	mux.HandleFunc("POST /api/device/revoke", a.deviceAction)
+	mux.HandleFunc("POST /api/device/wake-check", a.deviceWakeCheck)
+	mux.HandleFunc("POST /api/wake", a.wakeRequest)
+	mux.HandleFunc("GET /api/wake-push-key", a.wakePushKey)
+	mux.HandleFunc("POST /api/wake-push", a.wakePushSubscription)
 	mux.HandleFunc("POST /api/pair", a.pair)
 	mux.HandleFunc("GET /api/devices", a.devices)
 	mux.HandleFunc("GET /ws", a.socket)
@@ -290,18 +341,11 @@ func (a *app) handler() http.Handler {
 		}
 		files.ServeHTTP(w, r)
 	})
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.EqualFold(r.Host, a.cfg.host) {
-			fault(w, 403, "invalid_host")
-			return
-		}
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' "+strings.Replace(a.cfg.origin, "http", "ws", 1)+"; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
+	var routes http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/ws" {
 			w.Header().Set("Cache-Control", "no-store")
-			if origin := r.Header.Get("Origin"); origin != "" && origin != a.cfg.origin {
+			expected := a.cfg.requestOrigin(r)
+			if origin := r.Header.Get("Origin"); origin != "" && origin != expected {
 				fault(w, 403, "invalid_origin")
 				return
 			}
@@ -309,7 +353,7 @@ func (a *app) handler() http.Handler {
 				fault(w, 403, "invalid_origin")
 				return
 			}
-			if r.Method == "POST" && r.URL.Path == "/api/pair" && r.Header.Get("Origin") != a.cfg.origin {
+			if r.Method == "POST" && (r.URL.Path == "/api/pair" || r.URL.Path == "/api/wake" || r.URL.Path == "/api/wake-push") && r.Header.Get("Origin") != expected {
 				fault(w, 403, "invalid_origin")
 				return
 			}
@@ -329,7 +373,48 @@ func (a *app) handler() http.Handler {
 		}
 		mux.ServeHTTP(w, r)
 	})
+	if a.cfg.portal != nil {
+		routes = a.portalRoutes(routes)
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !a.cfg.deviceHost(r.Host) && !a.cfg.isPortalHost(r.Host) {
+			fault(w, 403, "invalid_host")
+			return
+		}
+		if a.cfg.deviceSocket != "" && a.cfg.deviceHost(r.Host) != deviceSocket {
+			http.NotFound(w, r)
+			return
+		}
+		if deviceSocket {
+			if a.cfg.deviceSocket == "" || !a.cfg.deviceHost(r.Host) {
+				http.NotFound(w, r)
+				return
+			}
+			// Only the nginx upstream on this protected socket may set the client IP.
+			ips := r.Header.Values("X-Real-IP")
+			if len(ips) != 1 {
+				fault(w, http.StatusBadRequest, "invalid_proxy_address")
+				return
+			}
+			ip, err := netip.ParseAddr(ips[0])
+			if err != nil || ip.Zone() != "" {
+				fault(w, http.StatusBadRequest, "invalid_proxy_address")
+				return
+			}
+			r.RemoteAddr = net.JoinHostPort(ip.Unmap().String(), "0")
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' "+strings.Replace(a.cfg.requestOrigin(r), "http", "ws", 1)+"; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
+		routes.ServeHTTP(w, r)
+	})
 }
+
+func httpServer(address string, handler http.Handler) *http.Server {
+	return &http.Server{Addr: address, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 75 * time.Second, MaxHeaderBytes: 8192}
+}
+
 func main() {
 	c, err := getConfig()
 	if err != nil {
@@ -342,6 +427,7 @@ func main() {
 	defer s.db.Close()
 	a := &app{cfg: c, store: s, rates: map[string]rateWindow{}}
 	a.hub = newHub(s, c)
+	a.hub.wakeReady = a.notifyWakeReady
 	go func() {
 		for range time.Tick(time.Hour) {
 			if e := s.prune(time.Now()); e != nil {
@@ -349,8 +435,19 @@ func main() {
 			}
 		}
 	}()
-	srv := &http.Server{Addr: c.listen, Handler: a.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 75 * time.Second, MaxHeaderBytes: 8192}
+	if c.deviceSocket != "" {
+		listener, err := listenDeviceSocket(c.deviceSocket)
+		if err != nil {
+			log.Fatal(err)
+		}
+		device := httpServer("", a.transportHandler(true))
+		go func() { log.Fatal(device.Serve(listener)) }()
+	}
+	srv := httpServer(c.listen, a.handler())
 	log.Print("event=listening address=", c.listen)
+	if c.sharedRelayIP != nil {
+		log.Fatal(serveShared(srv, c))
+	}
 	if c.cert != "" {
 		log.Fatal(srv.ListenAndServeTLS(c.cert, c.key))
 	}

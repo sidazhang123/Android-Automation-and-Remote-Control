@@ -11,7 +11,6 @@ import android.os.*;
 import android.provider.Settings;
 import android.view.*;
 import android.widget.*;
-import com.topjohnwu.superuser.Shell;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.concurrent.*;
@@ -21,9 +20,13 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private final Handler main=new Handler(Looper.getMainLooper());
-    private LinearLayout body,panel,logPage;
+    private LinearLayout body,panel,logPage,pairingCard;
+    private ConsoleUi ui;
+    private volatile boolean browsablePage;
+    private Boolean serviceButtonEnabled;
+    private AlertDialog ownerDialog;
     private ScrollView scroll;
-    private TextView status,code,expiry,message,webAddress,stopHint,systemStatus,rootStatus,logText;
+    private TextView status,code,expiry,message,webAddress,stopHint,systemStatus,rootStatus,textInputStatus,logText;
     private EditText endpoint,caller;
     private Button toggle,serviceButton,renew,rootButton;
     private boolean advanced,resumed,loadingCode,renewManually,leaving,showingLog,pickerOpen,pickerLostFocus,systemPageOpen;
@@ -35,18 +38,37 @@ public class MainActivity extends Activity {
 
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
     private TextView label(LinearLayout parent,String s,int sp){
-        TextView t=new TextView(this);t.setText(s);t.setTextSize(sp);parent.addView(t);return t;
+        return ui.text(parent,s,sp,ConsoleUi.MUTED,false,6);
     }
     private Button button(LinearLayout parent,String s,Runnable click){
-        Button b=new Button(this);b.setText(s);b.setFilterTouchesWhenObscured(true);parent.addView(b);
+        Button b=new Button(this);b.setText(s);b.setFilterTouchesWhenObscured(true);ui.button(b,ConsoleUi.Action.NORMAL);parent.addView(b,ui.row(7));
         b.setOnClickListener(v->{try{
-            if(checkingRoot.get()){message.setText("请等待 Root 检查结束");return;}
             click.run();
         }catch(RuntimeException e){showError(e);}});return b;
     }
     private EditText field(LinearLayout parent,String hint,String initial){
-        EditText e=new EditText(this);e.setSingleLine();e.setHint(hint);e.setText(initial);e.setSaveEnabled(false);parent.addView(e);return e;
+        EditText e=new EditText(this);e.setSingleLine();e.setHint(hint);e.setText(initial);e.setSaveEnabled(false);ui.editor(e);parent.addView(e,ui.row(7));return e;
     }
+    private boolean ownerCanChange() {
+        if(checkingRoot.get()){
+            Toast.makeText(this,"请等待 Root 检查结束",Toast.LENGTH_SHORT).show();
+            return false;
+        }
+        if (!AgentService.status(this).optBoolean("sessionActive")) return true;
+        Toast.makeText(this,"请先断开当前控制会话，再修改本机授权或连接设置",Toast.LENGTH_LONG).show();
+        return false;
+    }
+    private Button ownerButton(LinearLayout parent,String text,Runnable action) {
+        return button(parent,text,()->{if(ownerCanChange())action.run();});
+    }
+    private void confirmOwner(AlertDialog.Builder builder) {
+        OwnerScreen.permission(this,true);
+        ownerDialog=builder.create();
+        ownerDialog.setOnDismissListener(dialog->{ownerDialog=null;OwnerScreen.permission(this,false);});
+        try { ownerDialog.show(); }
+        catch (RuntimeException error) {ownerDialog=null;OwnerScreen.permission(this,false);throw error;}
+    }
+    private void section(String title) { ui.heading(panel,title,panel.getChildCount()==0?0:20); }
     private String currentOrigin(){
         if(cachedOrigin==null)try{cachedOrigin=Enrollment.origin(this);}catch(Exception unavailable){cachedOrigin="";}
         return cachedOrigin;
@@ -58,19 +80,19 @@ public class MainActivity extends Activity {
             catch(Exception e){runOnUiThread(()->{if(resumed)showError(e);});}});
     }
     private void setAdvanced(boolean value){
-        OwnerScreen.setEditing(this,value||showingLog);
-        advanced=value;panel.setVisibility(value?View.VISIBLE:View.GONE);toggle.setText(value?"收起高级设置":"高级设置");
+        advanced=value;browsablePage=advanced||showingLog;
+        panel.setVisibility(value?View.VISIBLE:View.GONE);toggle.setText(value?"收起高级设置":"高级设置");
+        if(value)scroll.post(()->{if(advanced&&!showingLog)scroll.smoothScrollTo(0,toggle.getTop());});
         if(value)updateSettings();
         if(!value)message.setText("");
         render();
     }
     private void showLog(boolean open){
-        OwnerScreen.setEditing(this,open||advanced);
-        showingLog=open;
+        showingLog=open;browsablePage=advanced||showingLog;
         body.setVisibility(open?View.GONE:View.VISIBLE);
         logPage.setVisibility(open?View.VISIBLE:View.GONE);
         main.removeCallbacks(poll);
-        if(open)refreshLog();else{render();if(resumed)main.post(poll);}
+        if(open){setPairingPrivacy(false);refreshLog();}else{render();if(resumed)main.post(poll);}
         scroll.scrollTo(0,0);
     }
     private void refreshLog(){
@@ -104,6 +126,15 @@ public class MainActivity extends Activity {
         String last=EventLog.lastRootCheck(this);
         rootStatus.setText(last.isEmpty()?"尚未在本机检查 Root":"上次检查  "+last);
         rootButton.setEnabled(!checkingRoot.get());
+        if (textInputStatus != null) {
+            String keyboard = RemoteIme.selected(this) ? "已选用" : "未选用";
+            String inputState = "远控文字输入键盘 · " + keyboard;
+            if (Build.VERSION.SDK_INT >= 33) {
+                String helper = RemoteTextService.isConnected() ? "已连接" : "未连接";
+                inputState = "远控文字输入辅助 · " + helper + "\n" + inputState;
+            }
+            textInputStatus.setText(inputState);
+        }
     }
     private void checkRoot(){
         if(!resumed||!advanced||checkingRoot.get())return;
@@ -112,11 +143,10 @@ public class MainActivity extends Activity {
         rootButton.setEnabled(false);rootStatus.setText("正在检查，请在本机处理可能出现的 Root 授权提示");
         Context app=getApplicationContext();
         io.execute(()->{
-            boolean granted=false;
-            try(Shell check=Shell.Builder.create().setContext(app).setTimeout(45).build()){
-                granted=check.isRoot();
-            }catch(Exception unavailable){granted=false;}
-            try{EventLog.record(app,granted?EventLog.Event.ROOT_OK:EventLog.Event.ROOT_UNAVAILABLE);}
+            EventLog.Event result;
+            try{result=RootBridge.get(app).isRootProcess()?EventLog.Event.ROOT_OK:EventLog.Event.ROOT_UNAVAILABLE;}
+            catch(Exception unavailable){result=RootBridge.failureEvent(unavailable);}
+            try{RootBridge.close();EventLog.record(app,result);}
             finally{
                 main.post(()->{
                     checkingRoot.set(false);
@@ -131,7 +161,7 @@ public class MainActivity extends Activity {
         if(code!=null){code.setText("—");expiry.setText("");}
     }
     private void requestCode(boolean force){
-        if(!resumed||leaving||advanced||showingLog||loadingCode||!AgentService.allowed(this))return;
+        if(!resumed||leaving||advanced||showingLog||loadingCode||!AgentService.allowed(this)||AgentService.status(this).optBoolean("sessionActive"))return;
         boolean online=AgentService.status(this).optBoolean("coordinatorConnected");
         if(!online)return;
         if(!force&&SystemClock.elapsedRealtime()<retryAfter)return;
@@ -147,22 +177,42 @@ public class MainActivity extends Activity {
             }catch(Exception e){runOnUiThread(()->{if(epoch!=codeEpoch)return;loadingCode=false;digits="";retryAfter=SystemClock.elapsedRealtime()+8000;showError(e);});}
         });
     }
+    /** The physical pairing code is only drawn in a secure window. */
+    private void setPairingPrivacy(boolean show) {
+        if(show){
+            if((getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)==0)
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            pairingCard.setVisibility(View.VISIBLE);
+        }else{
+            pairingCard.setVisibility(View.GONE);
+            if((getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0)
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        }
+    }
     private void render(){
         if(status==null||showingLog)return;
         JSONObject s=AgentService.status(this);
         boolean enabled=s.optBoolean("enabled"),online=s.optBoolean("coordinatorConnected");
         boolean running=s.optBoolean("running"),active=s.optBoolean("sessionActive");
-        String state=enabled?(running?"已请求启用 · 服务运行中":"已请求启用 · 等待服务启动"):(running?"已请求停止 · 正在退出":"服务已停止");
+        String state=enabled?(s.optBoolean("deepStandby")?"省电待机 · 等待系统定时检查":
+            running?"已请求启用 · 服务运行中":"已请求启用 · 等待服务启动"):(running?"已请求停止 · 正在退出":"服务已停止");
         state+="\n协调服务"+(online?"已连接":"未连接")+"  ·  "+(active?"控制会话进行中":"当前无控制会话");
         if(enabled&&!online&&!s.optString("lastError","").isEmpty())state+="\n"+s.optString("lastError");
         String origin=currentOrigin();
         webAddress.setText(origin.isEmpty()?"请先在高级设置中填写服务地址":"在控制端浏览器打开此地址并输入配对码\n"+origin);
-        status.setText(state);serviceButton.setText(enabled?"停止远控":"启用远控");
+        status.setText(state);status.setTextColor(enabled&&online?ConsoleUi.TEAL:ConsoleUi.MUTED);
+        serviceButton.setText(enabled?"停止远控":"启用远控");
+        if(serviceButtonEnabled==null||serviceButtonEnabled!=enabled){
+            ui.button(serviceButton,enabled?ConsoleUi.Action.DANGER:ConsoleUi.Action.PRIMARY);
+            serviceButtonEnabled=enabled;
+        }
+        setPairingPrivacy(!advanced&&!active);
         boolean boot=AgentService.autoStartOnBoot(this);
         stopHint.setText(boot?"停止会断开当前会话。下次开机将自动启用。":"停止会断开当前会话。下次开机保持停止。");
         if(advanced&&rootButton.isEnabled()==checkingRoot.get())updateSettings();
-        renew.setVisibility(enabled&&online&&!advanced?View.VISIBLE:View.GONE);
-        if(!enabled||!online||advanced){code.setText("—");expiry.setText(advanced?"高级设置期间暂停远程控制":!enabled?"启用后显示一次性配对码":"设备上线后自动显示");return;}
+        renew.setVisibility(enabled&&online?View.VISIBLE:View.GONE);
+        if(advanced||active)return;
+        if(!enabled||!online){code.setText("—");expiry.setText(!enabled?"启用后显示一次性配对码":"设备上线后自动显示");return;}
         if(!digits.isEmpty()&&System.currentTimeMillis()>=expiresAt){forgetCode();renewManually=true;}
         renew.setText(renewManually?"重新获取配对码":"更换配对码");
         if(renewManually){code.setText("—");expiry.setText("配对码已到期");return;}
@@ -178,20 +228,22 @@ public class MainActivity extends Activity {
     private void enable(){
         if(currentOrigin().isEmpty()){setAdvanced(true);message.setText("填写一次 HTTPS 服务地址即可启用");if(endpoint!=null)endpoint.requestFocus();return;}
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
-            OwnerScreen.permission(true);
+            OwnerScreen.permission(this,true);
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},5);return;
         }
         try{AgentService.enable(this);message.setText("");render();}catch(RuntimeException e){showError(e);}
     }
     private void buildAdvanced(){
-        panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);body.addView(panel);
+        panel=ui.column();ui.pad(panel,14,16);
+        panel.setBackground(ui.surface(ConsoleUi.SURFACE,ConsoleUi.EDGE,10));body.addView(panel,ui.row(8));
+        section("连接与启动");
         String origin=currentOrigin();String configured="";
         try{configured=Enrollment.preset(this);}catch(Exception ignored){}
         if(configured.isEmpty()&&!Store.prefs(this).contains("sealed")){
             endpoint=field(panel,"HTTPS 服务根地址",origin);
-            button(panel,"保存地址并启用",()->{
+            ownerButton(panel,"保存地址并启用",()->{
                 final String address=endpoint.getText().toString();
-                background(()->Enrollment.setOrigin(this,address),()->{cachedOrigin=null;setAdvanced(false);enable();});
+                background(()->Enrollment.setOrigin(this,address),()->{cachedOrigin=null;enable();});
             });
         }else{
             label(panel,"协调服务",14);label(panel,origin,16);
@@ -199,93 +251,120 @@ public class MainActivity extends Activity {
         CheckBox boot=new CheckBox(this);boot.setText("开机时自动启用远控");panel.addView(boot);
         boot.setFilterTouchesWhenObscured(true);
         boot.setChecked(AgentService.autoStartOnBoot(this));
-        boot.setOnCheckedChangeListener((v,on)->{
+        boot.setOnClickListener(v->{
+            boolean on=boot.isChecked();
+            if(!ownerCanChange()){boot.setChecked(AgentService.autoStartOnBoot(this));return;}
             AgentService.setAutoStartOnBoot(this,on);
             render();
         });
-        label(panel,"首次配置时，请在本机检查 Root 并按需允许系统授权。以后可直接从已配对的浏览器连接。",14);
-        rootButton=button(panel,"检查或授权 Root",this::checkRoot);
+        section("系统权限");
+        label(panel,"首次使用时在本机授予 Root 权限，已配对的浏览器即可控制本机。",14);
+        rootButton=ownerButton(panel,"检查或授权 Root",this::checkRoot);
         rootStatus=label(panel,"",14);
         systemStatus=label(panel,"",14);
         if("Xiaomi".equalsIgnoreCase(Build.MANUFACTURER)||"Redmi".equalsIgnoreCase(Build.BRAND))
             label(panel,"MIUI 的“自启动”权限可在下方“本应用系统设置”中查看。应用内的开机选项可单独设置。",14);
-        button(panel,"应用通知设置",()->openSystem(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        ownerButton(panel,"应用通知设置",()->openSystem(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
             .putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()),6));
         label(panel,"需要其他应用从后台冷启动远控时，可申请本应用的电池优化豁免。系统会请你确认；已豁免时可在系统列表恢复优化。",14);
-        button(panel,"电池优化设置",this::openBatterySettings);
-        button(panel,"本应用系统设置",()->openSystem(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        ownerButton(panel,"电池优化设置",this::openBatterySettings);
+        ownerButton(panel,"本应用系统设置",()->openSystem(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             Uri.fromParts("package",getPackageName(),null)),6));
-        button(panel,"选择允许收发的目录",()->openSystem(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+        section("文件与屏幕");
+        ownerButton(panel,"选择允许收发的目录",()->openSystem(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),2));
-        button(panel,"授权本次系统录屏备用方式",()->openSystem(getSystemService(MediaProjectionManager.class).createScreenCaptureIntent(),3));
-        button(panel,"打开输入法设置",()->openSystem(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS),6));
-        button(panel,"选择文字输入法",()->{
+        ownerButton(panel,"授权本次系统录屏备用方式",()->openSystem(getSystemService(MediaProjectionManager.class).createScreenCaptureIntent(),3));
+        section("文字输入");
+        textInputStatus=label(panel,"",14);
+        if(Build.VERSION.SDK_INT >= 33){
+            label(panel,"使用原键盘输入中文时，请在系统无障碍设置中开启「远控文字输入辅助」。",14);
+            ownerButton(panel,"设置远控文字输入辅助",()->openSystem(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),6));
+        }
+        ownerButton(panel,"打开输入法设置",()->openSystem(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS),6));
+        ownerButton(panel,"选择文字输入法",()->{
             OwnerScreen.setExternalPrompt(this,true);pickerOpen=true;pickerLostFocus=false;
             try{getSystemService(android.view.inputmethod.InputMethodManager.class).showInputMethodPicker();}
             catch(RuntimeException unavailable){pickerOpen=false;OwnerScreen.setExternalPrompt(this,false);throw unavailable;}
         });
+        section("诊断与测试");
         CheckBox diagnostics=new CheckBox(this);diagnostics.setText("记录不含地址的连接与唤醒诊断");panel.addView(diagnostics);
         diagnostics.setChecked(Store.prefs(this).getBoolean("iceDiagnostics",IceDiagnostics.localTest(this)));
         diagnostics.setOnCheckedChangeListener((v,on)->Store.prefs(this).edit().putBoolean("iceDiagnostics",on).apply());
+        button(panel,"打开本机测试画面",()->{
+            advanced=false;browsablePage=false;leaving=true;panel.setVisibility(View.GONE);toggle.setText("高级设置");
+            startActivity(new Intent(this,TestActivity.class));
+        });
+        section("设备授权");
         caller=field(panel,"外部调用方包名","dev.lowlatency.sample");
-        button(panel,"授权此外部应用",()->{
+        ownerButton(panel,"授权此外部应用",()->{
             String pkg=caller.getText().toString().trim();
-            try{String fp=Store.fingerprint(this,pkg);new AlertDialog.Builder(this).setTitle("允许启动、停止及查询服务？")
+            try{String fp=Store.fingerprint(this,pkg);confirmOwner(new AlertDialog.Builder(this).setTitle("允许启动、停止及查询服务？")
                 .setMessage(pkg+"\nSHA-256\n"+fp).setNegativeButton("取消",null)
-                .setPositiveButton("授权",(d,w)->{Store.prefs(this).edit().putString("caller."+pkg,fp).apply();EventLog.record(this,EventLog.Event.CALLER_GRANTED);}).show();}
+                .setPositiveButton("授权",(d,w)->{Store.prefs(this).edit().putString("caller."+pkg,fp).apply();EventLog.record(this,EventLog.Event.CALLER_GRANTED);}));}
             catch(Exception e){message.setText("未找到已安装应用或签名不兼容");}
         });
-        button(panel,"撤销此外部应用",()->{
+        ownerButton(panel,"撤销此外部应用",()->{
             String key="caller."+caller.getText().toString().trim();
             if(Store.prefs(this).contains(key)){
                 Store.prefs(this).edit().remove(key).apply();EventLog.record(this,EventLog.Event.CALLER_REVOKED);
                 message.setText("已撤销外部调用授权");
             }else message.setText("该应用没有本机授权");
         });
-        button(panel,"撤销所有浏览器配对",()->new AlertDialog.Builder(this).setMessage("所有已配对浏览器都将失去控制权。")
+        Button revoke=ownerButton(panel,"撤销所有浏览器配对",()->confirmOwner(new AlertDialog.Builder(this).setMessage("所有已配对浏览器都将失去控制权。")
             .setNegativeButton("取消",null).setPositiveButton("撤销",(d,w)->{
                 AgentService.disable(this);forgetCode();
                 background(()->{Enrollment.devicePost(this,"/api/device/revoke");EventLog.record(this,EventLog.Event.BROWSERS_REVOKED);},
-                    ()->message.setText("配对已撤销，服务已停止"));}).show());
-        button(panel,"打开本机测试画面",()->{
-            OwnerScreen.setEditing(this,false);
-            advanced=false;leaving=true;panel.setVisibility(View.GONE);toggle.setText("高级设置");
-            // Keep the original code valid. The next screen is a test target, not a new pairing card.
-            startActivity(new Intent(this,TestActivity.class));
-        });
+                    ()->message.setText("配对已撤销，服务已停止"));})));
+        ui.button(revoke,ConsoleUi.Action.DANGER);
     }
     @Override protected void onCreate(Bundle saved){
-        super.onCreate(saved);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);setTitle("手机远控");
-        scroll=new ScrollView(this);
-        LinearLayout pages=new LinearLayout(this);pages.setOrientation(LinearLayout.VERTICAL);
-        pages.setPadding(dp(18),dp(18),dp(18),dp(20));scroll.addView(pages);setContentView(scroll);
-        body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);pages.addView(body);
-        status=label(body,"",16);webAddress=label(body,"",16);label(body,"网页配对码",19);
-        code=label(body,"—",46);code.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);code.setGravity(Gravity.CENTER);
+        setTheme(R.style.RemoteConsole);super.onCreate(saved);ui=new ConsoleUi(this);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);setTitle(R.string.app_name);
+        scroll=new ScrollView(this);scroll.setFillViewport(true);
+        LinearLayout pages=ui.column();pages.setPadding(dp(16),dp(18),dp(16),dp(24));
+        scroll.addView(pages);setContentView(scroll);
+        body=ui.column();pages.addView(body);
+        ui.text(body,getString(R.string.app_name),28,ConsoleUi.INK,true,0).setAccessibilityHeading(true);
+        status=ui.text(body,"",15,ConsoleUi.TEAL,true,10);
+        ui.pad(status,14,12);status.setBackground(ui.surface(ConsoleUi.TINT,ConsoleUi.EDGE,8));
+        pairingCard=ui.column();ui.pad(pairingCard,16,14);
+        pairingCard.setBackground(ui.surface(ConsoleUi.DARK_TEAL,0,10));body.addView(pairingCard,ui.row(14));
+        ui.text(pairingCard,"网页配对码",16,ConsoleUi.ON_DARK,true,0);
+        code=ui.text(pairingCard,"—",40,ConsoleUi.SURFACE,true,2);
+        code.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);code.setGravity(Gravity.CENTER);
+        code.setSingleLine();code.setAutoSizeTextTypeUniformWithConfiguration(18,40,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         code.setSaveEnabled(false);code.setTextIsSelectable(false);
-        expiry=label(body,"",14);expiry.setGravity(Gravity.CENTER);
-        renew=button(body,"更换配对码",()->requestCode(true));message=label(body,"",14);
+        expiry=ui.text(pairingCard,"",14,ConsoleUi.ON_DARK,false,1);expiry.setGravity(Gravity.CENTER);
+        renew=ownerButton(pairingCard,"更换配对码",()->requestCode(true));ui.button(renew,ConsoleUi.Action.ON_DARK);
+        webAddress=label(body,"",15);
+        message=ui.text(body,"",14,ConsoleUi.TEAL,true,2);
+        message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         serviceButton=button(body,"启用远控",()->{if(AgentService.allowed(this)){AgentService.disable(this);forgetCode();render();}else enable();});
         stopHint=label(body,"",14);
         button(body,"查看事件日志",()->showLog(true));
         toggle=button(body,"高级设置",()->setAdvanced(!advanced));buildAdvanced();
-        logPage=new LinearLayout(this);logPage.setOrientation(LinearLayout.VERTICAL);pages.addView(logPage);
-        button(logPage,"返回",()->showLog(false));label(logPage,"本机事件日志",22);
+        logPage=ui.column();pages.addView(logPage);
+        ui.text(logPage,"本机事件日志",26,ConsoleUi.INK,true,0).setAccessibilityHeading(true);
         label(logPage,"手机时区 "+ZoneId.systemDefault().getId()+" · 最近 "+EventLog.LIMIT+" 条，最新在前",14);
-        button(logPage,"刷新日志",this::refreshLog);logText=label(logPage,"",15);logText.setSaveEnabled(false);
+        button(logPage,"返回",()->showLog(false));
+        button(logPage,"刷新日志",this::refreshLog);
+        logText=ui.text(logPage,"",15,ConsoleUi.INK,false,15);
+        ui.pad(logText,14,12);logText.setLineSpacing(dp(5),1);
+        logText.setBackground(ui.surface(ConsoleUi.SURFACE,ConsoleUi.EDGE,8));logText.setSaveEnabled(false);
         if(saved!=null){advanced=saved.getBoolean("settings");showingLog=saved.getBoolean("log");
             pickerOpen=saved.getBoolean("picker");pickerLostFocus=pickerOpen;systemPageOpen=saved.getBoolean("systemPage");}
+        browsablePage=advanced||showingLog;
         panel.setVisibility(advanced?View.VISIBLE:View.GONE);toggle.setText(advanced?"收起高级设置":"高级设置");
         body.setVisibility(showingLog?View.GONE:View.VISIBLE);logPage.setVisibility(showingLog?View.VISIBLE:View.GONE);
-        if(showingLog)refreshLog();else render();
+        if(showingLog){setPairingPrivacy(false);refreshLog();}else render();
     }
+    boolean isBrowsablePage(){return browsablePage;}
     void hideForPairedSession(){
         if(advanced||showingLog||isFinishing())return;
         leaving=true;forgetCode();message.setText("");
         if(!moveTaskToBack(true))finish();
     }
     boolean isLeaving(){return leaving;}
-    @Override protected void onStart(){super.onStart();leaving=false;cachedOrigin=null;OwnerScreen.enter(this);OwnerScreen.setEditing(this,advanced||showingLog);}
+    @Override protected void onStart(){super.onStart();leaving=false;cachedOrigin=null;OwnerScreen.enter(this);}
     @Override protected void onResume(){super.onResume();resumed=true;if(advanced)updateSettings();main.post(poll);}
     @Override protected void onPostResume(){
         super.onPostResume();
@@ -294,7 +373,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onPause(){resumed=false;main.removeCallbacks(poll);super.onPause();}
     @Override protected void onStop(){forgetCode();OwnerScreen.left(this,isChangingConfigurations());super.onStop();}
-    @Override protected void onDestroy(){io.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){if(ownerDialog!=null)ownerDialog.dismiss();io.shutdown();super.onDestroy();}
     @Override protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state);state.putBoolean("settings",advanced);state.putBoolean("log",showingLog);
         state.putBoolean("picker",pickerOpen);state.putBoolean("systemPage",systemPageOpen);
@@ -309,7 +388,7 @@ public class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] p,int[] r){
         super.onRequestPermissionsResult(code,p,r);
-        if(code==5){OwnerScreen.permission(false);if(r.length>0&&r[0]==PackageManager.PERMISSION_GRANTED)enable();else message.setText("启用远控需要允许常驻通知");}
+        if(code==5){OwnerScreen.permission(this,false);if(r.length>0&&r[0]==PackageManager.PERMISSION_GRANTED)enable();else message.setText("启用远控需要允许常驻通知");}
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);

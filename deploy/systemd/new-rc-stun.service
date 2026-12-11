@@ -1,0 +1,27 @@
+[Unit]
+Description=Android Web Remote Control UDP STUN
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=__PROJECT_ROOT__
+
+[Service]
+Type=simple
+Slice=newrc.slice
+DynamicUser=yes
+User=new-rc-stun
+RuntimeDirectory=new-rc-stun
+RuntimeDirectoryMode=0700
+WorkingDirectory=/run/new-rc-stun
+Environment=LD_LIBRARY_PATH=__PROJECT_ROOT__/stun/usr/lib/x86_64-linux-gnu
+ExecStart=__PROJECT_ROOT__/stun/usr/bin/turnserver -n --stun-only --listening-ip=0.0.0.0 --listening-port=3478 --no-tcp --no-tls --no-dtls --no-cli --no-rfc5780 --relay-threads=1 --log-file=stdout --pidfile=/run/new-rc-stun/turnserver.pid --userdb=:memory:
+Restart=on-failure
+RestartSec=3s
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindReadOnlyPaths=__PROJECT_ROOT__/stun
+
+[Install]
+WantedBy=multi-user.target

@@ -16,6 +16,7 @@ from pathlib import Path
 
 import websockets
 from playwright.async_api import async_playwright
+from web_pairing import open_connection_settings
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE_COUNT = 20
@@ -36,8 +37,8 @@ async def wait_expression(page, expression, timeout=15):
     raise AssertionError(f"timed out: {expression}; session={diagnostic}")
 
 
-async def run(report_path=None, relay=False, relay_tcp=False, pairing=False):
-    with tempfile.TemporaryDirectory(prefix="rc-browser-test-") as temp:
+async def run(report_path=None, relay=False, relay_tcp=False, pairing=False, frame_recovery=False, shutdown=False):
+    with tempfile.TemporaryDirectory(prefix="rc-browser-test-") as temp, tempfile.TemporaryFile() as signaling_log:
         temp = Path(temp)
         exe = temp / ("coordinator.exe" if os.name == "nt" else "coordinator")
         go = os.environ.get("RC_TEST_GO", "go")
@@ -104,7 +105,7 @@ async def run(report_path=None, relay=False, relay_tcp=False, pairing=False):
                 env=env,
                 cwd=temp,
                 stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL,
+                stderr=signaling_log,
             )
             async with async_playwright() as playwright:
                 browser = await playwright.chromium.launch(
@@ -125,17 +126,17 @@ async def run(report_path=None, relay=False, relay_tcp=False, pairing=False):
                             playwright, browser, origin, enrollment, temp
                         )
                     else:
-                        result = await verify(browser, origin, enrollment, temp, relay)
+                        result = await verify(browser, origin, enrollment, temp, relay, frame_recovery, turn, shutdown)
                     result["chrome"] = browser.version
+                    result["public_network_acceptance"] = "not_tested"
                     if turn:
                         turn.stdin.write(b"stats\n")
                         await turn.stdin.drain()
                         counts = json.loads(
                             await asyncio.wait_for(turn.stdout.readline(), 5)
                         )
-                        assert (
-                            counts["rx_bytes"] > 60000 and counts["tx_bytes"] > 60000
-                        ), counts
+                        minimum = 0 if frame_recovery or shutdown else 60000
+                        assert min(counts["rx_bytes"], counts["tx_bytes"]) > minimum, counts
                         result["turn_process"] = counts
                         result["turn_listener_transport"] = (
                             "tcp" if relay_tcp else "udp"
@@ -158,16 +159,68 @@ async def run(report_path=None, relay=False, relay_tcp=False, pairing=False):
                 except asyncio.TimeoutError:
                     turn.terminate()
                     await turn.wait()
+        if relay and not (frame_recovery or shutdown):
+            # 核对远端收到浏览器诊断，同时从合成手机的真实信令独立识别 TURN 候选。
+            signaling_log.seek(0)
+            for line in signaling_log.read().decode("utf-8").splitlines():
+                if "event=relay_summary " not in line or "relayOnly=true" not in line:
+                    continue
+                web_json, phone_json = line.split(" web=", 1)[1].split(" phone=", 1)
+                browser_report = json.loads(web_json).get("reported", {})
+                phone_report = json.loads(phone_json)
+                if (" endActor=web " in line and " endCause=web_user_disconnect " in line
+                        and browser_report.get("local-relay") and browser_report.get("first-frame")
+                        and browser_report.get("control-open")
+                        and (phone_report["sdpRelayQueued"] or phone_report["trickleRelayQueued"])):
+                    result["relay_diagnostics_verified"] = True
+                    break
+            assert result.get("relay_diagnostics_verified"), "No relay-only summary with both candidates, a displayed frame and an open control channel"
         rendered = json.dumps(result, ensure_ascii=False, indent=2)
         print(rendered)
         if report_path:
             Path(report_path).write_text(rendered + "\n", encoding="utf-8")
 
 
-async def verify(browser, origin, enrollment, temp, relay):
-    owner = await browser.new_context(accept_downloads=True)
+async def check_mobile_tools(page):
+    original = page.viewport_size
+    try:
+        for width, height in ((390, 844), (740, 390)):
+            await page.set_viewport_size({"width": width, "height": height})
+            box = await page.locator("#stage").bounding_box()
+            assert box == {"x": 0, "y": 0, "width": width, "height": height}, box
+            assert await page.locator("#overlay-status").is_visible()
+            assert not await page.locator("#disconnect").is_visible()
+            await page.locator("#open-tools").click()
+            assert await page.locator("#mobile-tools[open] #text").is_visible()
+            assert await page.locator("#mobile-tools #disconnect").is_enabled()
+            await page.locator("#text").focus()
+            assert await page.locator("#text").evaluate("e => document.activeElement === e")
+            if width == 390:
+                await page.go_back()
+            else:
+                await page.keyboard.press("Escape")
+            await page.locator("#mobile-tools").wait_for(state="hidden")
+            assert await page.locator("#open-tools").get_attribute("aria-expanded") == "false"
+            assert await page.locator("#video").evaluate("v => Boolean(v.srcObject)")
+            assert await page.evaluate("document.documentElement.scrollWidth === innerWidth")
+        # A switch to the desktop layout must return the same controls and focus order.
+        await page.locator("#open-tools").click()
+    finally:
+        await page.set_viewport_size(original)
+    await page.locator("#mobile-tools").wait_for(state="hidden")
+    assert await page.locator("#workspace-heading #disconnect").is_visible()
+    assert await page.locator("#tools-home #text").is_visible()
+
+
+async def verify(browser, origin, enrollment, temp, relay, frame_recovery=False, turn=None, shutdown=False):
+    owner = await browser.new_context(accept_downloads=True, has_touch=shutdown)
     device = await browser.new_context()
     owner_page, device_page = await owner.new_page(), await device.new_page()
+    touch = None
+    if shutdown:
+        # Exercise the desktop layout first, then use actual touch input on the mobile sheet.
+        touch = await owner.new_cdp_session(owner_page)
+        await touch.send("Emulation.setTouchEmulationEnabled", {"enabled": False})
     js_errors = []
     for p in [owner_page, device_page]:
         p.on("pageerror", lambda exc: js_errors.append(str(exc)))
@@ -185,7 +238,53 @@ async def verify(browser, origin, enrollment, temp, relay):
     )
     assert response.ok
     code = (await response.json())["code"]
+    # Observe the first ICE configuration on each visit, without changing the transport.
+    await owner_page.add_init_script(r"""(() => {
+      window.testInitialIce = [];
+      window.testAnswerCandidates = [];
+      const Native = RTCPeerConnection;
+      window.RTCPeerConnection = class extends Native {
+        setRemoteDescription(description) {
+          if (description?.type === 'answer')
+            window.testAnswerCandidates.push(/^a=candidate:.* typ relay(?:\s|$)/m.test(description.sdp));
+          return super.setRemoteDescription(description);
+        }
+        constructor(config) {
+          super(config);
+          const initial = this.getConfiguration();
+          window.testInitialIce.push({
+            policy: initial.iceTransportPolicy,
+            turn: initial.iceServers.some(s => [].concat(s.urls).some(url => /^turns?:/i.test(url)))
+          });
+          window.testReceivingCandidateType = async () => {
+            const stats = await this.getStats();
+            const video = [...stats.values()].find(s => s.type === 'inbound-rtp' && s.kind === 'video');
+            const pair = stats.get(stats.get(video?.transportId)?.selectedCandidatePairId);
+            return pair?.state === 'succeeded' ? stats.get(pair.localCandidateId)?.candidateType : null;
+          };
+        }
+      };
+    })()""")
     await owner_page.goto(origin)
+    switch = owner_page.locator("#relay-only")
+    assert not await owner_page.locator("#connection-settings").evaluate("el => el.open")
+    await open_connection_settings(owner_page)
+    assert await switch.is_visible() and not await switch.is_checked()
+    assert await owner_page.locator("#direct-only").count() == 0
+    await owner_page.evaluate("localStorage.setItem('remote.directOnly', '1')")
+    await owner_page.reload()
+    await open_connection_settings(owner_page)
+    assert not await switch.is_checked(), "old direct-only opt-in must not force TURN"
+    await switch.check()
+    await owner_page.reload()
+    await open_connection_settings(owner_page)
+    assert await switch.is_checked()
+    await owner_page.goto(origin + "/?test=direct")
+    await open_connection_settings(owner_page)
+    assert not await switch.is_visible()
+    await owner_page.goto(origin)
+    await open_connection_settings(owner_page)
+    assert await switch.is_checked(), "opening a diagnostic must preserve the preference"
     await device_page.route(
         "**/__fixture",
         lambda route: route.fulfill(
@@ -205,6 +304,10 @@ async def verify(browser, origin, enrollment, temp, relay):
 
         await device_page.expose_function("toCoordinator", send_message)
         await device_page.evaluate("r=>window.relayFixture=r", relay)
+        if relay:
+            await device_page.evaluate("window.fixtureRelayMode='late'")
+        await device_page.evaluate("v=>window.frameRecoveryFixture=v", frame_recovery)
+        await device_page.evaluate("v=>window.shutdownFixture=v", shutdown)
         await device_page.evaluate(
             (ROOT / "tests/web_fixture.js").read_text(encoding="utf-8")
         )
@@ -214,44 +317,116 @@ async def verify(browser, origin, enrollment, temp, relay):
             async for wire in device_ws:
                 m = json.loads(wire)
                 if m["type"] == "session":
-                    assert not any(
+                    initial_turn = any(
                         "turn:" in str(s) or "turns:" in str(s) for s in m["iceServers"]
                     )
-                    sessions.append({"start": time.monotonic(), "relay": 0})
+                    sessions.append({"start": time.monotonic(), "initial_turn": initial_turn,
+                                     "relay_only": m.get("relayOnly", False), "gate": m.get("relayGate", False),
+                                     "relay": 0, "offers": 0})
                 if m["type"] == "relay":
                     sessions[-1]["relay"] += 1
                     sessions[-1]["after_seconds"] = round(
                         time.monotonic() - sessions[-1]["start"], 3
                     )
+                if m["type"] == "offer":
+                    if sessions[-1]["relay_only"]:
+                        assert sessions[-1]["relay"] >= 1, "Android requires TURN update before first offer"
+                    sessions[-1]["offers"] += 1
                 await device_page.evaluate("m => window.fromCoordinator(m)", m)
 
         reader = asyncio.create_task(bridge())
         try:
             button = owner_page.locator("button[data-device-id]")
-            if relay:
-                await owner_page.locator("#direct-only").check()
             await owner_page.locator("#pair-code").fill(code)
-            await (
-                owner_page.locator("#account-status").get_by_text("配对成功").wait_for()
-            )
+            await button.wait_for(state="attached")
             replay = await device.request.post(
                 origin + "/api/pair", data={"code": code}, headers={"Origin": origin}
             )
             assert replay.status == 403
+            live = "document.querySelector('#video').videoWidth===320 && !document.querySelector('#controls').disabled"
             if relay:
+                await wait_expression(owner_page, live, 25)
+                assert sessions[0]["relay_only"] and sessions[0]["initial_turn"], sessions
+                assert sessions[0]["gate"], "Both endpoints must negotiate the relay gate"
+                assert sessions[0]["offers"] == 1 and len(sessions) == 1, sessions
+                late_phone_seconds = time.monotonic() - sessions[0]["start"]
+                assert 1.8 <= late_phone_seconds < 15, late_phone_seconds
+                assert await owner_page.evaluate("testInitialIce") == [{"policy": "relay", "turn": True}]
+                await wait_expression(owner_page, "testReceivingCandidateType().then(type => type === 'relay')", 5)
+                assert await owner_page.evaluate("testAnswerCandidates") == [True], "First answer must carry the phone relay candidate"
+                await owner_page.locator("#network-tools summary").click()
+                await owner_page.locator("#edge").fill("720")
+                await owner_page.locator("#quality-fps").fill("24")
+                await owner_page.locator("#quality-rate").fill("510")
+                await owner_page.locator("#quality-form button").click()
+                saved_quality_on_relay = """(() => {
+                    const q = window.fixtureState().quality;
+                    return q?.path === 'relay' && q.longEdge === 720 && q.fps === 12 && q.bitrate === 510000;
+                })()"""
+                await wait_expression(device_page, saved_quality_on_relay)
+                assert await owner_page.locator("#quality-fps").input_value() == "24"
+                await owner_page.locator("#disconnect").click()
+                # 再连一次，手机始终不上报候选。网页应保持这一次连接，直到原始 15 秒到期。
+                await device_page.evaluate("window.fixtureRelayMode='missing'")
+                timeout_start = time.monotonic()
+                await button.click()
+                await owner_page.locator("#disconnect").wait_for(state="visible")
+                await owner_page.locator("#session-result").wait_for(state="visible", timeout=18500)
+                missing_phone_seconds = time.monotonic() - timeout_start
+                assert 14.5 <= missing_phone_seconds < 17.5, missing_phone_seconds
+                assert len(sessions) == 2 and sessions[-1]["gate"], sessions
+                await device_page.evaluate("window.fixtureRelayMode=''")
+            else:
+                await wait_expression(owner_page, "document.querySelector('#account-status').textContent.includes('未配置可用中继')")
+                assert not sessions and not await owner_page.evaluate("testInitialIce"), "direct connection after TURN unavailable"
+            await open_connection_settings(owner_page)
+            await switch.uncheck()
+            await owner_page.reload()
+            await open_connection_settings(owner_page)
+            assert not await switch.is_checked()
+            await button.click()
+            try:
                 await wait_expression(
                     owner_page,
-                    "document.querySelector('#session-state').textContent.includes('仅直连模式')",
-                    25,
+                    live,
+                    30,
                 )
-                assert sessions and sessions[-1]["relay"] == 0, sessions
-                await owner_page.locator("#direct-only").uncheck()
-                await button.click()
-            await wait_expression(
-                owner_page,
-                "document.querySelector('#video').videoWidth===320 && !document.querySelector('#controls').disabled",
-                30,
-            )
+            except AssertionError as error:
+                sender = await device_page.evaluate(
+                    "async () => ({rtc:await fixtureStats(),state:fixtureState(),errors:fixtureErrors})"
+                )
+                raise AssertionError(f"{error}; sender={sender}; page_errors={js_errors}") from error
+            assert not sessions[-1]["relay_only"] and not sessions[-1]["initial_turn"], sessions
+            assert await owner_page.evaluate("testInitialIce[0]") == {"policy": "all", "turn": False}
+            if relay:
+                assert sessions[-1]["relay"] >= 1 and sessions[-1]["offers"] >= 2, sessions
+                await wait_expression(device_page, saved_quality_on_relay)
+                assert await owner_page.locator("#quality-fps").input_value() == "24"
+                assert await owner_page.locator("#edge").input_value() == "720"
+                assert await owner_page.locator("#quality-rate").input_value() == "510"
+                await owner_page.locator("#network-tools summary").click()
+                await owner_page.locator("#quality-auto").click()
+                await wait_expression(device_page, "window.fixtureState().quality?.bitrate === 600000")
+                await owner_page.locator("#network-tools summary").click()
+            if shutdown:
+                from web_shutdown import verify_shutdown
+                result = await verify_shutdown(owner_page, device_page, live, wait_expression, touch)
+                result["rtc"] = await device_page.evaluate("fixtureStats()")
+                rtc = result["rtc"]
+                assert rtc["pairState"] == "succeeded" and ("relay" in (rtc["local"], rtc["remote"])) == relay, rtc
+                assert not js_errors and not await device_page.evaluate("fixtureErrors"), js_errors
+                return result
+            if frame_recovery:
+                from frame_recovery import verify_recovery
+                started_sessions = len(sessions)
+                result = await verify_recovery(owner_page, device_page, relay, turn)
+                assert len(sessions) == started_sessions, "unexpected session replacement"
+                fixture_errors = await device_page.evaluate("window.fixtureErrors")
+                assert not js_errors and not fixture_errors, (js_errors, fixture_errors)
+                result["refresh_requests"], result["confirmed_keyframe_requests"] = await device_page.evaluate(
+                    "() => { const s = fixtureState(); return [s.refreshes, s.generatedKeys]; }"
+                )
+                return result
             # Inspect the rendered page after its first frame, including the waiting overlay.
             await asyncio.wait_for(
                 owner_page.locator("#video").evaluate(
@@ -260,6 +435,7 @@ async def verify(browser, origin, enrollment, temp, relay):
                 timeout=5,
             )
             assert not await owner_page.locator("#screen-empty").is_visible()
+            await check_mobile_tools(owner_page)
             label = "服务器中继" if relay else "直连"
             await wait_expression(
                 owner_page,
@@ -317,11 +493,37 @@ async def verify(browser, origin, enrollment, temp, relay):
                 await wait_expression(
                     device_page, "window.fixtureState().quality?.fps === 12", 5
                 )
-            await owner_page.locator("#text").fill("测试中文✓")
-            await owner_page.locator("#send-text").click()
+            await device_page.evaluate("window.holdTextReply = true")
+            text_field = owner_page.locator("#text")
+            send_text = owner_page.locator("#send-text")
+            sample_text = "测试中文 A1，✓🙂"
+            await text_field.fill(sample_text)
+            await text_field.dispatch_event("compositionstart")
+            await text_field.press("Enter")
+            await owner_page.locator("#text-form").evaluate("(form) => form.requestSubmit()")
+            assert not await send_text.is_disabled()
+            assert await text_field.input_value() == sample_text
+            await text_field.dispatch_event("compositionend")
+            await send_text.click()
+            await wait_expression(device_page, "typeof window.replyToText === 'function'")
+            assert await device_page.evaluate("window.fixtureState().text") == sample_text
+            assert await text_field.input_value() == sample_text
+            assert await send_text.is_disabled()
+            await device_page.evaluate("window.replyToText(false, '请先点选手机上的输入框')")
             await wait_expression(
-                device_page, "window.fixtureState().text==='测试中文✓'"
+                owner_page, "document.querySelector('#text-status').textContent === '请先点选手机上的输入框'"
             )
+            assert await text_field.input_value() == sample_text
+            await send_text.click()
+            await wait_expression(device_page, "typeof window.replyToText === 'function'")
+            await text_field.fill("下一段文字")
+            await device_page.evaluate("window.replyToText(true, '')")
+            await wait_expression(owner_page, "!document.querySelector('#send-text').disabled")
+            assert await text_field.input_value() == "下一段文字"
+            await device_page.evaluate("window.holdTextReply = false")
+            await send_text.click()
+            await wait_expression(owner_page, "document.querySelector('#text').value === ''")
+            assert await device_page.evaluate("window.fixtureState().text") == "下一段文字"
             await owner_page.get_by_text("共享目录文件", exact=True).click()
             up = ("isolated Chrome upload\n" * 2800).encode()
             upload_name = "上传样本.txt"
@@ -377,6 +579,10 @@ async def verify(browser, origin, enrollment, temp, relay):
                 owner_page,
                 "document.querySelector('#controls').disabled && !document.querySelector('#video').srcObject",
             )
+            events = owner_page.locator("#activity-log li")
+            await events.filter(has_text="首帧已显示").first.wait_for()
+            route_events = events.filter(has_text="实际传输路径").filter(has_text="中继" if relay else "直连")
+            await route_events.first.wait_for()
             assert not js_errors and not await device_page.evaluate(
                 "window.fixtureErrors"
             )
@@ -399,8 +605,11 @@ async def verify(browser, origin, enrollment, temp, relay):
                 relay_credentials_issued=sessions[-1]["relay"],
                 scrolling_quality=scrolling_quality,
                 relay_after_seconds=sessions[-1].get("after_seconds"),
-                blocked_direct_only_without_relay=(True if relay else None),
+                initial_relay_first_offer=(True if relay else None),
+                delayed_phone_relay_seconds=(round(late_phone_seconds, 2) if relay else None),
+                missing_phone_relay_seconds=(round(missing_phone_seconds, 2) if relay else None),
                 revocation_closed_media=True,
+                session_history_retained=True,
             )
         finally:
             await device_ws.close()
@@ -415,7 +624,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--relay",
         action="store_true",
-        help="Exercise fallback with a real loopback-only Pion TURN fixture",
+        help="Exercise immediate TURN and automatic fallback with a loopback Pion TURN fixture",
     )
     parser.add_argument(
         "--relay-tcp",
@@ -427,9 +636,13 @@ if __name__ == "__main__":
         action="store_true",
         help="Exercise short codes and two persistent, independent Chrome profiles",
     )
+    parser.add_argument("--frame-recovery", action="store_true", help="Exercise static startup, capture stalls and an interrupted Chrome media path")
+    parser.add_argument("--shutdown", action="store_true", help="Exercise shutdown confirmation with a synthetic device that only records commands")
     args = parser.parse_args()
     if args.pairing and (args.relay or args.relay_tcp):
         parser.error("Choose the pairing scenario or a relay scenario")
+    if args.shutdown and (args.pairing or args.frame_recovery):
+        parser.error("Choose one scenario per run")
     asyncio.run(
-        run(args.json, args.relay or args.relay_tcp, args.relay_tcp, args.pairing)
+        run(args.json, args.relay or args.relay_tcp, args.relay_tcp, args.pairing, args.frame_recovery, args.shutdown)
     )

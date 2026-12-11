@@ -34,10 +34,13 @@ public class TestActivity extends Activity {
         }
     }
     @Override protected void onCreate(Bundle state){
-        super.onCreate(state);setTitle("交互测试");
-        LinearLayout view=new LinearLayout(this);view.setOrientation(1);setContentView(view);
-        TextView counter=new TextView(this);counter.setTextSize(44);counter.setText("0");view.addView(counter);
-        Button tap=new Button(this);tap.setText("点击计数");view.addView(tap);int[] n={0};
+        setTheme(R.style.RemoteConsole);super.onCreate(state);setTitle("交互测试");
+        ConsoleUi ui=new ConsoleUi(this);
+        LinearLayout view=ui.column();ui.pad(view,16,16);setContentView(view);
+        ui.heading(view,"本机测试画面",0);
+        TextView counter=ui.text(view,"0",44,ConsoleUi.TEAL,true,2);
+        Button tap=new Button(this);tap.setText("点击计数");ui.button(tap,ConsoleUi.Action.PRIMARY);
+        view.addView(tap,ui.row(7));int[] n={0};
         FrameMarker marker=new FrameMarker(this);
         int markerHeight=Math.round(48*getResources().getDisplayMetrics().density);
         view.addView(marker,new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,markerHeight));
@@ -46,6 +49,6 @@ public class TestActivity extends Activity {
             counter.setText(Integer.toString(value));
             marker.setFrameId(value);
         });
-        EditText input=new EditText(this);input.setHint("中文输入测试");view.addView(input);
+        EditText input=new EditText(this);input.setHint("中文输入测试");ui.editor(input);view.addView(input,ui.row(14));
     }
 }

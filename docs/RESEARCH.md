@@ -43,7 +43,7 @@ flowchart LR
   A["Android 普通进程"] <-->|"WSS"| S
   A <-->|"本地 Binder / Surface"| R["授权 Root 助手"]
   B <-->|"WebRTC 视频、控制和文件"| A
-  B <-->|"直连失败后的密文"| T["独立 coturn 服务"]
+  B <-->|"经中继的加密流量"| T["独立 coturn 服务"]
   T <-->|"密文"| A
 ```
 

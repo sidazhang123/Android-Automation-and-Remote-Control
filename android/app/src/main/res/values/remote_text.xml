@@ -1,0 +1,5 @@
+<resources>
+    <bool name="remote_text_service_supported">false</bool>
+    <string name="remote_text_service_label">远控文字输入辅助</string>
+    <string name="remote_text_service_description">在已配对的远控会话中，将网页发送的文字提交到手机上当前选中的输入框。可继续使用原来的键盘。</string>
+</resources>

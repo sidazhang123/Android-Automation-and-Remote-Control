@@ -35,6 +35,51 @@ async def browser_pid(context):
         await devtools.detach()
 
 
+async def open_connection_settings(page):
+    settings = page.locator("details#connection-settings")
+    if not await settings.evaluate("el => el.open"):
+        await settings.locator("summary").click()
+    assert await page.locator("#pair-code").is_visible()
+
+
+async def check_fresh_home(page):
+    settings = page.locator("details#connection-settings")
+    await settings.locator("summary").wait_for()
+    assert not await settings.evaluate("el => el.open")
+    assert not await page.locator("#pair-code").is_visible()
+    assert not await page.locator("#relay-only").is_visible()
+    assert not await page.locator(".workspace").is_visible()
+    assert await page.evaluate("document.activeElement.id !== 'pair-code'")
+    await page.locator("#activity-empty").wait_for()
+    assert await page.locator("#activity-log li").count() == 0
+
+
+async def check_scrollable_history(context, origin):
+    # Isolate list updates from the real pairing and WebRTC clients in the other pages.
+    page = await context.new_page()
+    try:
+        devices = [{"id": f"log-{i}", "name": f"日志测试机 {i}", "online": False} for i in range(24)]
+        await page.route("**/api/devices", lambda route: route.fulfill(json={"devices": devices}))
+        await page.goto(origin)
+        buttons = page.locator("button[data-device-id]")
+        await buttons.first.wait_for()
+        for online in (True, False, True, False, True):
+            for device in devices:
+                device["online"] = online
+            await page.locator("#refresh").click()
+            await page.wait_for_function("expected => document.querySelector('button[data-device-id]').disabled !== expected", arg=online)
+        log = page.locator("#activity-log")
+        assert await log.locator("li").count() == 100, "长期打开的页面只保留最近 100 条记录"
+        assert await log.evaluate("el => el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === 'auto'")
+        await log.focus()
+        await log.press("Home")
+        await eventually(page, "document.querySelector('#activity-log').scrollTop === 0")
+        await log.press("PageDown")
+        await eventually(page, "document.querySelector('#activity-log').scrollTop > 0")
+    finally:
+        await page.close()
+
+
 async def verify_profiles(driver, browser, origin, enrollment, temp):
     device = await browser.new_context()
     phone = await device.new_page()
@@ -93,6 +138,7 @@ async def verify_profiles(driver, browser, origin, enrollment, temp):
 
     async def exchange(page, code, expected_status):
         # No submit click. The product's input handler must send exactly one request.
+        await open_connection_settings(page)
         async with page.expect_response(
             lambda r: r.url == origin + "/api/pair" and r.request.method == "POST"
         ) as seen:
@@ -105,7 +151,7 @@ async def verify_profiles(driver, browser, origin, enrollment, temp):
 
     async def assert_client_storage_safe(page):
         assert await page.evaluate("""()=>!document.cookie.includes('rc_browser=') &&
-          Object.keys(localStorage).every(k=>k==='remote.directOnly') && sessionStorage.length===0""")
+          Object.keys(localStorage).every(k=>k==='remote.relayOnly') && sessionStorage.length===0""")
 
     async with websockets.connect(
         origin.replace("http://", "ws://") + "/ws", extra_headers=bearer(main)
@@ -130,17 +176,64 @@ async def verify_profiles(driver, browser, origin, enrollment, temp):
         reader = asyncio.create_task(bridge())
         try:
             a, pa = await open_profile("a")
-            await eventually(
-                pa,
-                "document.activeElement.id==='pair-code' && document.querySelector('.workspace').hidden",
-            )
+            await check_fresh_home(pa)
             po = await exchange(pa, await generate(offline), 200)
             assert po["deviceId"] == offline["deviceId"]
             await eventually(
                 pa,
                 "document.querySelector('#account-status').textContent.includes('离线')",
             )
+            log = pa.locator("#activity-log li")
+            paired = log.filter(has_text="配对成功")
+            await paired.first.wait_for()
+            assert not await pa.locator("#activity-empty").is_visible()
+            assert await paired.first.locator("time").evaluate("el => Boolean(el.dateTime && el.textContent.trim())")
+            await pa.locator("#connection-settings > summary").click()
+            assert not await pa.locator("#pair-code").is_visible() and await paired.first.is_visible()
             assert counts["session"] == 0
+            # 离线时只登记唤醒；取消、刷新和设备上线均不得自行建立远控会话。
+            unknown_action = pa.get_by_role("button", name="尝试登记 离线测试设备")
+            standby_action = pa.get_by_role("button", name="登记唤醒 离线测试设备")
+            row_button = pa.locator('button[data-device-id="' + offline["deviceId"] + '"]')
+            cancel = pa.get_by_role("button", name="取消唤醒 离线测试设备")
+            check_url = origin + "/api/device/wake-check"
+            assert await row_button.is_disabled() and "离线" in await row_button.inner_text()
+            await unknown_action.click()
+            await cancel.wait_for()
+            assert "离线" in await row_button.inner_text(), "登记请求本身不能证明设备仍可唤醒"
+            await pa.reload()
+            assert await paired.count() == 0
+            await cancel.click()
+            await unknown_action.wait_for()
+            result = await device.request.post(check_url, headers=bearer(offline), data={})
+            assert result.ok and (await result.json())["pending"] is False
+            await pa.locator("#refresh").click()
+            await standby_action.wait_for()
+            assert await row_button.is_disabled() and "可唤醒" in await row_button.inner_text()
+            await standby_action.click()
+            await cancel.wait_for()
+            for _ in range(2):
+                result = await device.request.post(check_url, headers=bearer(offline), data={})
+                assert result.ok and (await result.json())["pending"] is True
+            async with websockets.connect(origin.replace("http://", "ws://") + "/ws",
+                                          extra_headers=bearer(offline)):
+                await pa.locator("#refresh").click()
+                await eventually(pa, "document.querySelector('#wake-status').textContent.includes('已上线')")
+                assert await row_button.is_enabled() and "可连接" in await row_button.inner_text()
+                became_ready = log.filter(has_text="离线测试设备").filter(has_text="可连接")
+                await became_ready.first.wait_for()
+                changes = await became_ready.count()
+                async with pa.expect_response(lambda r: r.url == origin + "/api/devices"):
+                    await pa.locator("#refresh").click()
+                await pa.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+                assert await became_ready.count() == changes, "相同设备状态刷新不应产生重复活动"
+                assert not await pa.evaluate("document.body.classList.contains('active')")
+                result = await device.request.post(check_url, headers=bearer(offline), data={})
+                assert result.ok and (await result.json())["pending"] is False
+            assert counts["session"] == 0
+            await pa.locator("#refresh").click()
+            await unknown_action.wait_for()
+            assert "离线" in await row_button.inner_text(), "连接意外断开后不应沿用之前的待机记录"
             short = await generate(main)
             pa_posts = []
             pa.on(
@@ -159,7 +252,9 @@ async def verify_profiles(driver, browser, origin, enrollment, temp):
             await assert_client_storage_safe(pa)
             a_pid = await browser_pid(a)
             b, pb = await open_profile("b", True)
-            await eventually(pb, "document.activeElement.id==='pair-code'")
+            await check_fresh_home(pb)
+            await open_connection_settings(pb)
+            await eventually(pb, "document.activeElement.id === 'pair-code'")
             assert (
                 await pb.locator("#pair-code").get_attribute("inputmode") == "numeric"
             )
@@ -176,6 +271,7 @@ async def verify_profiles(driver, browser, origin, enrollment, temp):
             await retry.press("Enter")
             await retry.wait_for(state="hidden")
             await pb.route("**/api/pair", lambda r: r.abort(), times=1)
+            await open_connection_settings(pb)
             await pb.locator("#pair-code").fill(short)
             await eventually(
                 pb,
@@ -227,7 +323,8 @@ async def verify_profiles(driver, browser, origin, enrollment, temp):
                 and c["expires"] > time.time()
                 for c in cookies
             )
-            await pb.locator("#disconnect").click()
+            await pb.locator("#open-tools").click()
+            await pb.locator("#mobile-tools #disconnect").click()
             await pa.locator("button[data-device-id]:enabled").click()
             await eventually(pa, LIVE, 20)
             assert counts["session"] == 3
@@ -249,10 +346,8 @@ async def verify_profiles(driver, browser, origin, enrollment, temp):
                 "document.querySelectorAll('button[data-device-id]').length===1 && document.querySelector('button[data-device-id]').disabled",
             )
             await pb.reload()
-            await eventually(
-                pb,
-                "document.activeElement.id==='pair-code' && document.querySelector('.workspace').hidden",
-            )
+            await eventually(pb, "document.querySelector('.workspace').hidden")
+            assert not await pb.locator("#connection-settings").evaluate("el => el.open")
             assert await pb.locator("button[data-device-id]").count() == 0
             # Seed exactly one legacy-shaped, unexpired record in this test's isolated pre-upgrade table.
             legacy = (
@@ -268,6 +363,7 @@ async def verify_profiles(driver, browser, origin, enrollment, temp):
                     ),
                 )
                 db.commit()
+            await open_connection_settings(pb)
             await pb.locator("#pair-format").click()
             assert await pb.locator("#pair-code").get_attribute("inputmode") == "text"
             old = await exchange(pb, legacy.lower(), 200)
@@ -275,14 +371,19 @@ async def verify_profiles(driver, browser, origin, enrollment, temp):
             await eventually(pb, LIVE, 20)
             assert counts["session"] == 4
             assert not errors and not await phone.evaluate("window.fixtureErrors")
+            await check_scrollable_history(a, origin)
             return {
                 "scope": "two isolated persistent Chrome profiles, real local Go service, synthetic Chrome device",
-                "fresh_input_focused": True,
+                "connection_settings_initially_collapsed": True,
                 "empty_workspace_hidden": True,
                 "short_code_digits": 8,
                 "auto_connect_without_submit_or_device_click": True,
                 "multiple_devices_target_verified": True,
                 "offline_pair_retained": True,
+                "three_availability_states_verified": True,
+                "pairing_and_availability_logged_with_time": True,
+                "refresh_deduplicated_and_reload_clears_history": True,
+                "activity_history_bounded_and_keyboard_scrollable": True,
                 "wide_digit_and_separator_input": True,
                 "consumed_or_rotated_code_rejected": True,
                 "mobile_numeric_entry": True,

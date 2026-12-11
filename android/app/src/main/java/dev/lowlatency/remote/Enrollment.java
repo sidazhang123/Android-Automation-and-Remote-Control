@@ -45,6 +45,10 @@ final class Enrollment {
         if(!prefs.edit().putString("origin",candidate).remove("installEnc").commit())throw new IllegalStateException("无法保存服务地址");
     }
     static synchronized void ensure(Context c) throws Exception {
+        ensure(c,false);
+    }
+    /** 普通建连和深待机共用设备身份；待机检查采用短超时且及时关闭 HTTPS。 */
+    private static synchronized void ensure(Context c,boolean standby) throws Exception {
         SharedPreferences prefs=Store.prefs(c);
         String origin=origin(c);
         if(prefs.contains("sealed")&&!prefs.getString("id","").isEmpty())return;
@@ -58,11 +62,12 @@ final class Enrollment {
             if(!prefs.edit().putString("origin",origin).putString("installEnc",DeviceKey.seal(installationKey)).commit())
                 throw new IllegalStateException("无法保存设备身份");
         }else installationKey=DeviceKey.unseal(saved);
-        saveIdentity(c,origin,installationKey);
+        saveIdentity(c,origin,installationKey,standby);
     }
-    private static void saveIdentity(Context c,String origin,String installationKey) throws Exception {
+    private static void saveIdentity(Context c,String origin,String installationKey,boolean standby) throws Exception {
         SharedPreferences prefs=Store.prefs(c);
-        JSONObject reply=Http.post(origin,"/api/device/enroll",null,Json.of("name",Build.MODEL,"installationKey",installationKey));
+        JSONObject reply=Http.post(origin,"/api/device/enroll",null,Json.of("name",Build.MODEL,"installationKey",installationKey),
+            standby?3500:10000,standby);
         String id=reply.getString("deviceId"),token=reply.getString("deviceToken");
         if(id.isEmpty()||token.isEmpty())throw new IllegalStateException("协调服务返回了无效设备身份");
         String existing=prefs.getString("id","");
@@ -71,11 +76,15 @@ final class Enrollment {
             throw new IllegalStateException("无法保存设备凭据");
     }
     static synchronized boolean recover(Context c,String rejected) throws Exception {
+        return recover(c,rejected,false);
+    }
+    /** 用既有安装标识修复服务器签发的凭据，待机轮次最多执行一次 HTTPS。 */
+    private static synchronized boolean recover(Context c,String rejected,boolean standby) throws Exception {
         SharedPreferences prefs=Store.prefs(c);
         if(!rejected.equals(DeviceKey.token(c)))return true;
         String saved=prefs.getString("installEnc","");
         if(saved.isEmpty())return false;  // legacy credentials had no installation key
-        saveIdentity(c,origin(c),DeviceKey.unseal(saved));
+        saveIdentity(c,origin(c),DeviceKey.unseal(saved),standby);
         return true;
     }
     static JSONObject devicePost(Context c,String path)throws Exception{
@@ -84,6 +93,34 @@ final class Enrollment {
         catch(Http.Status status){
             if(status.code!=401||!recover(c,token))throw status;
             return Http.post(origin(c),path,DeviceKey.token(c),new JSONObject());
+        }
+    }
+    /** 每轮最多一次短 HTTPS：身份不完整或失效时先修复，正常时只读取待机请求。 */
+    static boolean standbyEvent(Context context,String event,long revision) throws Exception {
+        SharedPreferences preferences=Store.prefs(context);
+        boolean check=event.equals("check");
+        if(!preferences.contains("sealed")||preferences.getString("id","").isEmpty()){
+            if(check)ensure(context,true);
+            return false;
+        }
+        String token=DeviceKey.token(context);
+        if(check&&preferences.getBoolean("standbyRepairIdentity",false)){
+            recover(context,token,true);
+            preferences.edit().remove("standbyRepairIdentity").apply();
+            return false;
+        }
+        try {
+            // Historical coordinators accept {} and ignore the query. They reject enter/stop
+            // as unknown fields, so a stop can never consume a wake request on those versions.
+            String path="/api/device/wake-check";
+            JSONObject body=new JSONObject();
+            if(check)path+="?standby=check&revision="+revision;
+            else body=Json.of("standby",event,"revision",revision);
+            return Http.post(origin(context),path,token,body,3500,true).getBoolean("pending");
+        } catch(Http.Status response) {
+            if(response.code!=401)throw response;
+            if(!event.equals("stop"))preferences.edit().putBoolean("standbyRepairIdentity",true).apply();
+            return false;
         }
     }
     private Enrollment(){}

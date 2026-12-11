@@ -1,5 +1,21 @@
 # 隔离部署与回滚
 
+## 正式服务的单目录部署
+
+生产安装位于服务器的 `~/new-rc/`。在该目录运行 `./status.sh`、`./start.sh`、`./stop.sh` 或 `sudo ./configure.sh`。程序、网页、STUN 运行库、配置、证书、授权数据库以及实际的 nginx/systemd 配置均在此目录。主机的 nginx 站点直接 include 服务目录中的 `nginx/new-rc.conf`，systemd 通过符号链接加载单元。远控运行路径为 HTTPS `/new_rc/`，浏览器登录 Cookie 有效期为 365 天，设备继续使用原有 HTTPS 根地址。[运维与迁移说明](home/README.md)
+
+搬迁已有安装时复制完整生产目录。由源码组装新包时，把 [配置与启停脚本](home/) 放在包顶层，协调程序放到 `bin/signaling`，将[证书续期工具](new-rc-renew/)编译为 `bin/new-rc-renew`，网页放在 `web/`，coturn 及匹配的 Linux 动态库按原软件包布局放在 `stun/usr/`。将 [systemd 模板](systemd/) 放到 `templates/systemd/`，[nginx 模板](nginx/new-rc.conf.template) 放到 `templates/nginx/`。模板中的路径和地址由配置脚本根据实际安装目录生成。首次配置用 `sudo ./configure.sh --ip 公网IPv4`。
+
+## 只有公网 TCP 443 时
+
+独立运行 Linux 协调程序时，可以由同一个进程在 TCP 443 上提供 HTTPS、WSS 和 TURN/TLS。设置 `RC_LISTEN=0.0.0.0:443`、实际的 `RC_ORIGIN=https://你的域名`、`RC_TLS_CERT`、`RC_TLS_KEY`、`RC_WEB` 和 `RC_DATABASE`。将 `RC_SHARED_TURN_IP` 设为该实例的 IPv4 地址，在本机私密配置中为 `RC_TURN_SECRET` 生成至少 32 字节的独立随机密钥，清空 `RC_TURN_URLS`。进程需具备绑定 443 的权限，证书须对访问用的域名或 IP 有效。此方式适用于有独立空闲 443 端口的实例。
+
+服务按会话签发中继凭据，浏览器和手机都经 TLS 连入同一个实例。中继只在该进程的虚拟网络内转发两个端点的媒体和控制包。内部分配端口无需在安全组中开放。HTTPS、信令和中继共用 460,000 字节/秒的应用出口额度，IP 包头与重传不计入该数值。常规 coturn 多端口部署仍见下文。
+
+### 公网直连的 STUN 配置
+
+`RC_STUN_URLS` 向两端提供直连阶段使用的 STUN 地址。手机和浏览器位于不同 NAT 后面时，可设置双方均可访问的 UDP STUN 服务收集映射候选。只启用 TCP 443 上的 TURN/TLS 时，公网中继可以工作；直连阶段仍取决于端点本身的可达性及所配置的 STUN。设置后应在两个独立接入网上复测，按实际选中的候选对判定结果。
+
 ## 无 Docker 回环测试
 
 部署前请在目标 Linux 主机上核对容器运行时、cgroup 版本及网络整形权限。

@@ -9,6 +9,8 @@ async () => {
     sessionId = "",
     pc,
     pending = [];
+  // 仅在直接中继回归中延后或抑制模拟手机的候选上报，RTC 与 TURN 仍真实运行。
+  let gated = false;
   const files = new Map(),
     encoder = new TextEncoder();
   files.set(
@@ -33,8 +35,49 @@ async () => {
     ctx.fillText("RTC  " + counter, 15, 110);
   }
   paint();
-  setInterval(paint, 75);
-  const stream = canvas.captureStream(15);
+  const frameTest = !!window.frameRecoveryFixture;
+  if (!frameTest) setInterval(paint, 75);
+  const stream = canvas.captureStream(frameTest ? 0 : 15);
+  const track = stream.getVideoTracks()[0];
+  let sender, refreshSequence = 0, stalled = false, changes = 0;
+  observed.refreshes = 0;
+  observed.healthPolls = 0;
+  observed.generatedKeys = 0;
+  function publish() { if(frameTest) track.requestFrame(); paint(); }
+  if (frameTest) {
+    window.advanceMarker = () => { changes++; counter++; if(!stalled) publish(); return counter; };
+    window.stallCapture = () => { stalled = true; };
+  }
+  async function refreshVideo() {
+    const sequence = ++refreshSequence;
+    const current = sender;
+    const active = () => sequence === refreshSequence;
+    async function keyframes() {
+      const stats = await current.getStats();
+      const video = [...stats.values()].find(s => s.type === "outbound-rtp" && s.kind === "video");
+      return video?.keyFramesEncoded || 0;
+    }
+    const before = await keyframes();
+    if (!active()) return;
+    if (!current.track) await current.replaceTrack(track);
+    // W3C WebRTC Extensions provides a sender-side keyframe request. Confirm
+    // encoder output via getStats: setParameters resolves before encoding.
+    for (const delay of [180, 340, 530, 250]) {
+      if (!active()) return;
+      const params = current.getParameters();
+      await current.setParameters(params, {
+        encodingOptions: params.encodings.map(() => ({keyFrame: true})),
+      });
+      if (!active()) return;
+      publish();
+      await new Promise(resolve => setTimeout(resolve, delay));
+      if (!active()) return;
+      if (await keyframes() > before) {
+        if (active()) observed.generatedKeys++;
+        return;
+      }
+    }
+  }
   const relayTest = !!window.relayFixture;
   const signal = (m) => window.toCoordinator({ ...m, sessionId });
   const send = (ch, m) => ch.send(JSON.stringify(m));
@@ -47,10 +90,33 @@ async () => {
     let file = null,
       chain = Promise.resolve();
     if (ch.label === "control") {
-      ch.onopen = () =>
+      ch.onopen = () => {
         send(ch, { type: "display", width: 320, height: 180, generation: 1 });
+        if (window.shutdownFixture) {
+          window.advertiseShutdown = () => send(ch, {type: "capabilities", shutdown: true});
+          window.endFixtureSession = () => signal({type: "end"});
+        }
+      };
       ch.onmessage = ({ data }) => {
         const m = JSON.parse(data);
+        if (window.shutdownFixture && m.type === "shutdown") {
+          observed.shutdowns ??= [];
+          observed.shutdowns.push({id: m.id, sessionId});
+          send(ch, {type: "result", id: m.id, ok: true, message: "模拟设备已收到关机请求"});
+        }
+        if (frameTest && m.type === "video-refresh") {
+          observed.refreshes++;
+          stalled = false;
+          refreshVideo().catch(e => window.fixtureErrors.push(String(e)));
+        }
+        if (frameTest && m.type === "video-health") {
+          observed.healthPolls++;
+          pc.getStats().then(stats => {
+            const v = [...stats.values()].find(x => x.type==="outbound-rtp" && x.kind==="video");
+            if(ch.readyState==="open") send(ch,{type:"video-health",sourceChanges:changes,
+              encodedFrames:v?.framesEncoded||0,keyFrames:v?.keyFramesEncoded||0});
+          }).catch(e => window.fixtureErrors.push(String(e)));
+        }
         if (m.type === "touch" && m.action === "up" && m.generation === 1) {
           counter++;
           paint();
@@ -58,12 +124,13 @@ async () => {
         if (m.type === "quality") observed.quality = m;
         if (m.type === "text") {
           observed.text = m.text;
-          send(ch, {
-            type: "result",
-            id: m.id,
-            ok: true,
-            message: "测试设备已收到文字",
-          });
+          const reply = (ok, message) => send(ch, {type: "result", id: m.id, ok, message});
+          if (window.holdTextReply) {
+            window.replyToText = (ok, message) => {
+              window.replyToText = null;
+              reply(ok, message);
+            };
+          } else reply(true, "测试设备已收到文字");
         }
       };
     } else if (ch.label === "file") {
@@ -125,6 +192,7 @@ async () => {
       pair = stats.get(transport?.selectedCandidatePairId);
     return {
       frames: s?.framesEncoded,
+      keyFrames: s?.keyFramesEncoded,
       bytes: s?.bytesSent,
       codec: stats.get(s?.codecId)?.mimeType,
       pairState: pair?.state,
@@ -137,14 +205,23 @@ async () => {
     if (m.type === "session") {
       sessionId = m.sessionId;
       pending = [];
+      gated = m.relayOnly === true && m.relayGate === true;
       pc = new RTCPeerConnection({
-        iceServers: m.iceServers,
+        iceServers: gated ? m.iceServers : m.iceServers.flatMap(server => {
+          const urls = [].concat(server.urls).filter(url => /^stuns?:/i.test(url));
+          return urls.length ? [{ ...server, urls }] : [];
+        }),
         iceTransportPolicy: relayTest ? "relay" : "all",
+        iceCandidatePoolSize: gated ? 1 : 0,
       });
-      pc.addTrack(stream.getVideoTracks()[0], stream);
+      sender = pc.addTrack(track, stream);
+      if (frameTest) await sender.replaceTrack(null);
       pc.ondatachannel = (e) => dataChannel(e.channel);
       pc.onicecandidate = ({ candidate: c }) => {
-        if (c?.candidate)
+        if (!c?.candidate) return;
+        const original = pc;
+        const publish = () => {
+          if (pc !== original) return;
           void signal({
             type: "candidate",
             candidate: {
@@ -153,12 +230,18 @@ async () => {
               sdpMLineIndex: c.sdpMLineIndex,
             },
           });
+        };
+        if (gated && window.fixtureRelayMode === "missing") return;
+        if (gated && window.fixtureRelayMode === "late") setTimeout(publish, 1800);
+        else publish();
       };
       await signal({ type: "ready" });
     } else if (m.type === "relay") {
+      if (gated && pc.signalingState === "stable" && !pc.localDescription) return;
       pc.setConfiguration({
         iceServers: m.iceServers,
         iceTransportPolicy: relayTest ? "relay" : "all",
+        iceCandidatePoolSize: gated ? 1 : 0,
       });
     } else if (m.type === "offer") {
       const sdp = relayTest
@@ -174,13 +257,29 @@ async () => {
       pending = [];
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
-      await signal({ type: "answer", sdp: answer.sdp });
+      const held = gated && ["missing","late"].includes(window.fixtureRelayMode);
+      // 池化候选可能只随 SDP 出现，也经同样的夹具延迟单独交给协调服务。
+      if (held && window.fixtureRelayMode === "late") {
+        const original = pc;
+        let mid = "", index = -1;
+        for (const section of pc.localDescription.sdp.split(/(?=^m=)/m).slice(1)) {
+          index++;
+          mid = section.match(/^a=mid:([^\r\n]+)/m)?.[1] || String(index);
+          for (const match of section.matchAll(/^a=(candidate:[^\r\n]* typ relay[^\r\n]*)/gm)) {
+            const candidate = {candidate:match[1], sdpMid:mid, sdpMLineIndex:index};
+            setTimeout(() => { if (pc === original) void signal({type:"candidate", candidate}); }, 1800);
+          }
+        }
+      }
+      const answerSDP = held ? answer.sdp.replace(/^a=(?:candidate:[^\r\n]*|end-of-candidates)\r?\n/gm, "") : answer.sdp;
+      await signal({ type: "answer", sdp: answerSDP });
     } else if (m.type === "candidate") {
       if (relayTest && !m.candidate.candidate.includes(" typ relay ")) return;
       if (pc?.remoteDescription) await pc.addIceCandidate(m.candidate);
       else pending.push(m.candidate);
     } else if (m.type === "end") {
       pc?.close();
+      refreshSequence++;
       pc = null;
     } else if (m.type === "error") throw Error("fixture signal " + m.code);
   };

@@ -1,3 +1,5 @@
+import {addressClass, selectedPath} from "./direct-check.mjs";
+
 export const profiles = Object.freeze({
   direct: { longEdge: 800, fps: 15, bitrate: 700000 },
   relay: { longEdge: 800, fps: 12, bitrate: 600000 },
@@ -6,6 +8,128 @@ export const profiles = Object.freeze({
   weaker: { longEdge: 640, fps: 6, bitrate: 220000 },
   poor: { longEdge: 640, fps: 4, bitrate: 150000 },
 });
+
+// Presentation can legitimately stop on a static Android screen. Start a stall
+// timer only when input, new RTP video or the sender's counters indicate work.
+export class VideoRecovery {
+  constructor() {
+    this.presentations = 0;
+    this.waitingSince = null;
+    this.attempts = 0;
+    this.nextAttempt = 0;
+    this.lowUntil = 0;
+    this.pendingTailFrames = 0;
+  }
+  presented() {
+    this.presentations++;
+    this.decodingWithoutRender = false;
+    // A forced keyframe may show exactly the same Android SurfaceTexture.
+    if (this.inputProbe && this.inputProbe.source === this.sourceChanges) return false;
+    this.inputProbe = null;
+    this.finishWait();
+    return true;
+  }
+  finishWait() {
+    this.waitingSince = null;
+    this.attempts = 0;
+    this.nextAttempt = 0;
+  }
+  expect(now) {
+    if (this.waitingSince === null) {
+      this.finishWait();
+      this.waitingSince = now;
+    }
+  }
+  input(now) {
+    this.expect(now);
+    if (!this.inputProbe && this.senderAtFrame != null && now - this.healthTime <= 6000 &&
+        this.sourceChanges !== this.reboundSource) {
+      this.inputProbe = {source: this.sourceChanges, frame: this.presentations};
+    }
+  }
+  observeSender(sourceChanges, encodedFrames, now) {
+    if (![sourceChanges, encodedFrames].every(n => Number.isSafeInteger(n) && n >= 0)) return;
+    if (this.senderAtFrame != null) {
+      const shown = this.presentations - this.senderAtFrame;
+      const encoded = encodedFrames - this.encodedFrames;
+      const changes = sourceChanges - this.sourceChanges;
+      if (encoded < 0 || changes < 0) {
+        this.pendingTailFrames = 0;
+        this.refreshedSource = undefined;
+      } else if (sourceChanges !== this.refreshedSource) {
+        // An earlier frame can be presented in the same poll interval as a
+        // lost burst. Allow late frames to catch up. Once the sender settles,
+        // verify a remaining deficit with one refresh of that screen revision.
+        this.pendingTailFrames = Math.max(0, this.pendingTailFrames + encoded - shown);
+        if ((!shown && (encoded || changes)) || (!encoded && !changes && this.pendingTailFrames))
+          this.expect(now);
+      }
+    }
+    this.senderAtFrame = this.presentations;
+    this.sourceChanges = sourceChanges;
+    this.encodedFrames = encodedFrames;
+    this.healthTime = now;
+    if (this.inputProbe && sourceChanges !== this.inputProbe.source &&
+        this.presentations > this.inputProbe.frame) {
+      const recovering = this.attempts > 0;
+      this.inputProbe = null;
+      this.finishWait();
+      return recovering;
+    }
+  }
+  observeInbound(video, now) {
+    if (!video) return;
+    if (this.inboundId === video.id && this.inboundAtFrame === this.presentations) {
+      if (video.framesDecoded > this.decoded) this.decodingWithoutRender = true;
+      if (this.decodingWithoutRender || video.packetsReceived > this.packets) this.expect(now);
+    }
+    this.inboundId = video.id;
+    this.inboundAtFrame = this.presentations;
+    this.decoded = video.framesDecoded;
+    this.packets = video.packetsReceived;
+  }
+  suspend() {
+    this.finishWait();
+    this.senderAtFrame = null;
+    this.pendingTailFrames = 0;
+    this.refreshedSource = undefined;
+    this.inputProbe = null;
+    this.reboundSource = undefined;
+    this.inboundAtFrame = null;
+    this.decodingWithoutRender = false;
+  }
+  next(now) {
+    if (!this.presentations) this.expect(now);
+    if (this.waitingSince === null || now < this.nextAttempt ||
+        (this.presentations && now - this.waitingSince < 2200)) return null;
+    if (this.attempts === 3) {
+      this.nextAttempt = now + 30000;
+      return "restart";
+    }
+    if (this.presentations) this.lowUntil = now + 12000;
+    this.pendingTailFrames = 0;
+    this.refreshedSource = this.sourceChanges;
+    if (this.inputProbe && this.attempts === 0) {
+      // Health samples and rendered frames arrive independently. Start the
+      // check against the latest known source when soliciting a repeat.
+      this.inputProbe.source = this.sourceChanges;
+      this.inputProbe.frameAtRefresh = this.presentations;
+    }
+    if (this.inputProbe && this.attempts === 1 && this.presentations > this.inputProbe.frameAtRefresh)
+      this.attempts = 2; // The first keyframe arrived with the same source revision.
+    this.attempts++;
+    this.nextAttempt = now + [2000, 4000, 8000][this.attempts - 1];
+    if (this.attempts === 3 && this.inputProbe) {
+      // A tap can legitimately leave the display unchanged. Verify this
+      // revision with one deeper refresh. Replayed frames alone do not
+      // justify reconnecting an otherwise working session.
+      this.reboundSource = this.sourceChanges;
+      if (this.presentations > this.inputProbe.frame) this.waitingSince = null;
+      this.inputProbe = null;
+    }
+    return this.attempts === 3 ? "rebind" : "refresh";
+  }
+}
 
 export function videoPoint(rect, width, height, x, y, clamp = false) {
   if (!width || !height || !rect.width || !rect.height) return null;
@@ -18,28 +142,15 @@ export function videoPoint(rect, width, height, x, y, clamp = false) {
   return { x: Math.max(0, Math.min(1, nx)), y: Math.max(0, Math.min(1, ny)) };
 }
 
-export function readMetrics(stats, last, confirmedScope = "") {
-  const records = [...stats.values()];
-  const video = records.find(
-    (s) => s.type === "inbound-rtp" && (s.kind || s.mediaType) === "video",
-  );
-  const transport =
-    stats.get(video?.transportId) ||
-    records.find((s) => s.type === "transport" && s.selectedCandidatePairId);
-  const pair =
-    stats.get(transport?.selectedCandidatePairId) ||
-    records.find((s) => s.type === "candidate-pair" && s.selected === true);
-  const local = stats.get(pair?.localCandidateId),
-    remote = stats.get(pair?.remoteCandidateId);
+export function readMetrics(stats, last, reportedScope = "") {
+  const {video, pair, local, remote} = selectedPath(stats);
   const relayed =
     local?.candidateType === "relay" || remote?.candidateType === "relay";
   const known = Boolean(local?.candidateType && remote?.candidateType);
   let path = "正在核实路径";
   if (relayed) path = "服务器中继";
   else if (known) {
-    if (confirmedScope === "lan") path = "局域网直连（已确认）";
-    else if (confirmedScope === "wan") path = "公网直连（已确认）";
-    else if (
+    if (
       local.candidateType === "host" &&
       remote.candidateType === "host" &&
       [/^169\.254\./, /^fe[89ab][0-9a-f]:/i].some(
@@ -49,7 +160,14 @@ export function readMetrics(stats, last, confirmedScope = "") {
       )
     )
       path = "局域网直连（链路本地地址）";
-    else path = "直连 · 网络范围待确认";
+    else {
+      const families = [local.address, remote.address].map(addressClass);
+      const prefix = families.every(v => v.startsWith("IPv6")) ? "IPv6 直连" :
+        families.every(v => v.startsWith("IPv4")) ? "IPv4 直连" : "直连（地址族待确认）";
+      const scope = reportedScope === "lan" ? "手动标注为同一局域网" :
+        reportedScope === "wan" ? "手动标注为不同网络" : "网络范围待确认";
+      path = prefix + " · " + scope;
+    }
   }
   const elapsed =
     video && last && video.id === last.id
@@ -165,21 +283,66 @@ export class GestureMotion {
   }
 }
 
+function onlyTurnServers(servers) {
+  const turn = servers.flatMap(server => {
+    const urls = [].concat(server.urls || []).filter(url => /^turns?:/i.test(url));
+    return urls.length ? [{...server, urls}] : [];
+  });
+  if (!turn.length) throw Error("服务器未提供可用中继");
+  return turn;
+}
+
+function relayRenewalTime(servers) {
+  const expiry = servers
+    .map(s => Number(String(s.username ?? "").split(":", 1)[0]) * 1000)
+    .filter(value => value > Date.now());
+  return (expiry.length ? Math.min(...expiry) : Date.now() + 3600000) - 300000;
+}
+
+// RTCStats 仅传四个探测方向的数值。SDP、候选行及地址保留在协议自身的协商路径。
+const relayCheckFields = [
+  ["requestsSent", "check-sent"], ["requestsReceived", "check-received"],
+  ["responsesReceived", "response-received"], ["responsesSent", "response-sent"],
+];
+
 export class PeerSession {
-  constructor(session, send, callbacks) {
+  constructor(session, send, callbacks, directCheck = null) {
     this.id = session.sessionId;
-    this.directOnly = session.directOnly;
+    this.directCheck = directCheck;
+    this.directOnly = Boolean(directCheck || session.directOnly);
+    this.relayOnly = !this.directOnly && session.relayOnly === true;
+    this.relayGate = this.relayOnly && session.relayGate === true;
+    this.gateStarting = this.relayGate;
     this.signal = (message) => send({ ...message, sessionId: this.id });
     this.events = callbacks;
-    this.directServers = session.iceServers || [];
-    this.pc = new RTCPeerConnection({ iceServers: this.directServers });
+    const initialServers = session.iceServers || [];
+    this.directServers = this.relayOnly ? [] : initialServers;
+    if (directCheck)
+      this.directServers = this.directServers.flatMap(server => {
+        const urls = [].concat(server.urls || []).filter(url => /^stuns?:/i.test(url));
+        return urls.length ? [{urls}] : [];
+      });
+    const iceServers = this.relayOnly ? onlyTurnServers(initialServers) : this.directServers;
+    const config = {iceServers, iceTransportPolicy: this.relayOnly ? "relay" : "all"};
+    if (this.relayGate) {
+      // 在等待手机初始化的同时申请 TURN 地址；不支持候选池的浏览器立即通过 offer 启动收集。
+      try {
+        this.pc = new RTCPeerConnection({...config, iceCandidatePoolSize: 1});
+        this.poolSize = 1;
+      }
+      catch { this.pc = new RTCPeerConnection(config); }
+    } else this.pc = new RTCPeerConnection(config);
     this.pending = [];
     this.relayRequested = false;
-    this.relaySupplied = false;
+    this.relaySupplied = this.relayOnly;
     this.selectedMode = null;
     this.renewing = false;
-    this.renewAt = 0;
+    this.renewAt = this.relayOnly ? relayRenewalTime(iceServers) : 0;
     this.closed = false;
+    this.diagnoseRelay = session.relayDiagnostics === true && !this.directOnly;
+    this.relayEvidence = new Map();
+    this.relayTotals = new Map();
+    this.relayErrors = new Set();
     const video = this.pc.addTransceiver("video", { direction: "recvonly" });
     const capabilities = globalThis.RTCRtpReceiver?.getCapabilities?.("video");
     if (video?.setCodecPreferences && capabilities?.codecs) {
@@ -198,17 +361,33 @@ export class PeerSession {
     this.pc.ontrack = (e) =>
       callbacks.track(e.streams[0] || new MediaStream([e.track]));
     this.pc.onicecandidate = (e) => {
-      if (!e.candidate?.candidate || this.closed) return;
+      if (this.closed) return;
+      if (!e.candidate?.candidate) {
+        if (!e.candidate || this.pc.iceGatheringState === "complete") this.relayGathered();
+        return;
+      }
       const { candidate, sdpMid, sdpMLineIndex } = e.candidate;
+      if (e.candidate.type === "relay" || /\styp relay(?:\s|$)/i.test(candidate)) this.relayEvent("local-relay");
       this.signal({
         type: "candidate",
         candidate: { candidate, sdpMid, sdpMLineIndex },
       });
+      this.directCheck?.candidate("local", candidate);
+      if (this.directCheck?.cloudflareProbe) this.directCheck.localStunCandidate(e.candidate);
+    };
+    this.pc.onicegatheringstatechange = () => {
+      if (this.pc.iceGatheringState === "complete") this.relayGathered();
+    };
+    this.pc.onicecandidateerror = e => {
+      this.relayEvent("candidate-error", Number.isInteger(e.errorCode) ? e.errorCode : 0);
     };
     this.pc.oniceconnectionstatechange = () => this.iceChanged();
-    this.control.onopen = () => callbacks.controlOpen();
+    this.control.onopen = () => {
+      this.relayEvent("control-open");
+      callbacks.controlOpen();
+    };
     this.control.onclose = () => {
-      if (!this.closed) callbacks.controlClose();
+      if (!this.closed && !(this.directCheck && !this.directCheck.control)) callbacks.controlClose();
     };
     this.control.onmessage = (e) => {
       try {
@@ -221,6 +400,75 @@ export class PeerSession {
   get connected() {
     return ["connected", "completed"].includes(this.pc.iceConnectionState);
   }
+  // 仅在协调器支持且本次已配置 TURN 时上报固定阶段与整数，信令异常不会影响控制。
+  relayEvent(stage, value = 1) {
+    if (!this.diagnoseRelay || !this.relaySupplied || this.closed ||
+        !Number.isFinite(value) || value < 0) return;
+    value = Math.min(65535, Math.floor(value));
+    if (this.relayEvidence.get(stage) === value) return;
+    if (stage === "candidate-error" && (this.relayErrors.has(value) || this.relayErrors.size >= 8)) return;
+    try {
+      this.signal({type: "relay-diag", stage, value});
+      this.relayEvidence.set(stage, value);
+      if (stage === "candidate-error") this.relayErrors.add(value);
+    } catch { /* 信令可能已断开，沿用会话自身的断开处理。 */ }
+  }
+  // 记录本轮收集完成时可用的候选对，浏览器可能同时触发空候选和 complete。
+  relayGathered() {
+    this.relayEvent("gather-done");
+    this.sampleRelayStats();
+  }
+  // 采集快速失败前的快照；与状态回调并发时合并，不等待统计才允许结束会话。
+  async sampleRelayStats(final = false) {
+    if (!this.diagnoseRelay || !this.relaySupplied || this.closed || !this.pc.getStats) return;
+    this.finalRelaySample ||= final;
+    if (this.relaySampling) return;
+    this.relaySampling = true;
+    try {
+      const stats = await this.pc.getStats();
+      this.observeRelayStats(stats, this.finalRelaySample);
+    } catch { /* 浏览器可能已经关闭 PeerConnection。 */ }
+    finally {
+      this.relaySampling = false;
+      this.finalRelaySample = false;
+    }
+  }
+  // 对已知中继候选对按方向合计。缺失字段不报；零值表示浏览器实际提供了零。
+  observeRelayStats(stats, final = false) {
+    if (!this.diagnoseRelay || !this.relaySupplied || this.closed ||
+        (!final && this.connected && this.relayEvidence.has("first-frame") && this.relayEvidence.has("pair-succeeded"))) return;
+    const pairs = [];
+    for (const row of stats.values()) {
+      if (row.candidateType === "relay") {
+        if (row.type === "local-candidate") this.relayEvent("local-relay");
+        if (row.type === "remote-candidate") this.relayEvent("remote-relay");
+      }
+      if (row.type === "candidate-pair" && (this.relayOnly ||
+          stats.get(row.localCandidateId)?.candidateType === "relay" ||
+          stats.get(row.remoteCandidateId)?.candidateType === "relay")) pairs.push(row);
+    }
+    if (pairs.length || !this.relayEvidence.has("pair-stats")) this.relayEvent("pair-stats", pairs.length ? 1 : 0);
+    if (pairs.some(pair => pair.state === "succeeded")) this.relayEvent("pair-succeeded");
+    for (const [field, stage] of relayCheckFields) {
+      let total = 0;
+      let known = false;
+      for (const pair of pairs) {
+        if (!Number.isFinite(pair[field]) || pair[field] < 0) continue;
+        total += pair[field];
+        known = true;
+      }
+      if (!known) continue;
+      this.relayTotals.set(stage, Math.max(this.relayTotals.get(stage) || 0, total));
+      const previous = this.relayEvidence.get(stage);
+      if (previous === undefined || (total > previous && (previous === 0 || final))) {
+        this.relayEvent(stage, total);
+      }
+    }
+  }
+  // 结束消息发出前同步提交最近已取到的各方向计数，避免新异步回调晚于 teardown。
+  flushRelayStats() {
+    for (const [stage, value] of this.relayTotals) this.relayEvent(stage, value);
+  }
   async offer(restart = false) {
     if (this.closed || this.pc.signalingState !== "stable") return false;
     const offer = await this.pc.createOffer({ iceRestart: restart });
@@ -228,16 +476,29 @@ export class PeerSession {
     await this.pc.setLocalDescription(offer);
     if (this.closed) return false;
     this.signal({ type: "offer", sdp: offer.sdp });
+    if (/^a=candidate:[^\r\n]*\styp relay(?:\s|$)/mi.test(offer.sdp)) this.relayEvent("local-relay");
+    this.sampleRelayStats();
+    this.directCheck?.sdp("local", offer.sdp);
     return true;
   }
   async start() {
     if (this.started) return;
     this.started = true;
-    if (await this.offer()) this.arm(8000);
+    if (await this.offer() && !this.relayGate) this.armInitialTimeout();
+  }
+  armInitialTimeout() {
+    this.arm(this.relayOnly ? 15000 : this.directCheck ? 40000 : 8000);
   }
   async answer(sdp) {
     if (this.pc.signalingState !== "have-local-offer") return;
+    if (/^a=candidate:[^\r\n]*\styp relay(?:\s|$)/mi.test(sdp)) this.relayEvent("remote-relay");
+    if (this.directCheck) {
+      this.directCheck.sdp("remote", sdp);
+      if (/^a=candidate:[^\r\n]*\styp relay(?:\s|$)/mi.test(sdp))
+        throw Error("仅直连诊断收到中继候选，本次已停止");
+    }
     await this.pc.setRemoteDescription({ type: "answer", sdp });
+    this.directCheck?.acceptedAnswer(sdp);
     for (const c of this.pending.splice(0)) await this.addCandidate(c);
     if (this.deferredRelay && !this.closed) {
       const servers = this.deferredRelay;
@@ -247,18 +508,29 @@ export class PeerSession {
   }
   async addCandidate(c) {
     if (!c?.candidate || this.closed) return;
+    if (/\styp relay(?:\s|$)/i.test(c.candidate)) this.relayEvent("remote-relay");
+    if (this.directCheck) {
+      this.directCheck.candidate("remote", c.candidate);
+      if (/\styp relay(?:\s|$)/i.test(c.candidate)) return;
+    }
     if (!this.pc.remoteDescription) {
       if (this.pending.length < 256) this.pending.push(c);
       return;
     }
     try {
       await this.pc.addIceCandidate(c);
+      this.directCheck?.acceptedRemote(c.candidate);
     } catch (err) {
       if (err.name !== "OperationError") throw err;
+      this.directCheck?.remoteRejected(c.candidate);
     }
   }
   arm(ms) {
     clearTimeout(this.timer);
+    clearTimeout(this.relaySampleTimer);
+    // 在原有截止前预留一次取证；原截止和后续重试策略保持原值。
+    if (this.diagnoseRelay && this.relaySupplied)
+      this.relaySampleTimer = setTimeout(() => this.sampleRelayStats(true), Math.max(0, ms - 300));
     this.timer = setTimeout(() => this.fallback(), ms);
   }
   fallback() {
@@ -288,14 +560,12 @@ export class PeerSession {
     this.renewing = false;
     clearTimeout(this.renewTimer);
     this.renewTimer = null;
-    const expiry = servers
-      .map((s) => Number(String(s.username ?? "").split(":", 1)[0]) * 1000)
-      .filter((v) => v > Date.now());
-    this.renewAt =
-      (expiry.length ? Math.min(...expiry) : Date.now() + 3600000) - 300000;
+    const iceServers = this.relayOnly ? onlyTurnServers(servers) : servers;
+    this.renewAt = relayRenewalTime(iceServers);
     this.pc.setConfiguration({
-      iceServers: servers,
-      iceTransportPolicy: "all",
+      iceServers,
+      iceTransportPolicy: this.relayOnly ? "relay" : "all",
+      ...(this.poolSize ? {iceCandidatePoolSize: this.poolSize} : {}),
     });
     if (await this.offer(true)) this.arm(15000);
     this.observePath(this.selectedMode);
@@ -325,23 +595,46 @@ export class PeerSession {
     this.signal({ type: "relay" });
     this.renewTimer = setTimeout(() => this.renewRelay(), 30000);
   }
-  async retryDirect() {
+  async restartForNetworkChange() {
+    if (this.gateStarting) {
+      this.noteStartupIssue(6);
+      this.events.status("网络已变化，正在等待本轮中继连接");
+      return;
+    }
     if (!this.started || this.closed || this.pc.signalingState !== "stable")
       return;
-    this.relayRequested = false;
-    this.relaySupplied = false;
-    this.deferredRelay = null;
-    this.pc.setConfiguration({
-      iceServers: this.directServers,
-      iceTransportPolicy: "all",
-    });
-    if (await this.offer(true)) this.arm(8000);
+    if (!this.relayOnly) {
+      this.relayRequested = false;
+      this.relaySupplied = false;
+      this.deferredRelay = null;
+      this.pc.setConfiguration({ iceServers: this.directServers, iceTransportPolicy: "all" });
+    }
+    if (await this.offer(true)) this.armInitialTimeout();
   }
   iceChanged() {
     if (this.closed) return;
+    if (this.pc.iceConnectionState === "checking") {
+      this.relayEvent("ice-checking");
+      this.sampleRelayStats();
+    } else if (this.pc.iceConnectionState === "failed") {
+      this.relayEvent("ice-failed");
+      this.flushRelayStats();
+    }
+    if (this.gateStarting && ["failed", "disconnected"].includes(this.pc.iceConnectionState)) {
+      this.noteStartupIssue(this.pc.iceConnectionState === "failed" ? 1 : 2);
+      this.events.status("中继暂未连通，等待本轮连接结果");
+      return;
+    }
     if (this.connected) {
+      this.relayEvent("ice-connected");
+      this.sampleRelayStats();
+      clearTimeout(this.relaySampleTimer);
       clearTimeout(this.timer);
-      this.events.status("已连接");
+      this.events.status(this.gateStarting ? "中继已连通，等待控制和画面" : "已连接");
+    } else if (this.directCheck && !this.directCheck.control) {
+      // Keep the diagnostic timer while waiting for late trickled candidates.
+      if (this.pc.iceConnectionState === "failed")
+        this.events.status("ICE 暂未连通，等待剩余直连观察时间");
     } else if (this.pc.iceConnectionState === "failed") {
       if (this.control.readyState === "open") this.events.recover();
       else this.fallback();
@@ -353,6 +646,11 @@ export class PeerSession {
       }, 3000);
     }
   }
+  // 记录首次可恢复的启动异常，严格限定为协议约定的数值，不混入本地错误或地址。
+  noteStartupIssue(value) {
+    if (!this.gateStarting || this.relayEvidence.has("web-start-issue")) return;
+    this.relayEvent("web-start-issue", value);
+  }
   command(object) {
     if (this.closed || this.control.readyState !== "open")
       throw Error("控制通道尚未就绪");
@@ -363,6 +661,7 @@ export class PeerSession {
   close() {
     this.closed = true;
     clearTimeout(this.timer);
+    clearTimeout(this.relaySampleTimer);
     clearTimeout(this.renewTimer);
     this.control.close();
     this.file.close();

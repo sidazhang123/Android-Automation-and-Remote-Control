@@ -1,0 +1,396 @@
+{
+  "timezone": "Asia/Shanghai",
+  "device": "Redmi Note 10, Android 13",
+  "network_evidence": {
+    "owner_confirmed": "Windows Chrome used Wi-Fi tethering from a separate phone on its cellular connection. Redmi used its own cellular connection.",
+    "phone_default": "validated_cellular",
+    "computer_egress": "wifi_to_separate_phone_cellular_hotspot",
+    "computer_gateway_matches_phone_hotspot": false,
+    "adb_forwards": 0,
+    "adb_reverses": 0,
+    "sampled_at": "2026-12-10T16:17:24"
+  },
+  "runs": [
+    {
+      "version": "0.3.5",
+      "stun_configured": false,
+      "path": "direct-only",
+      "started_at": "2026-12-10T16:17:47",
+      "result": "failed",
+      "reason": "直连未建立，已启用仅直连模式",
+      "first_frame": false,
+      "selected_pair_seen": false,
+      "candidate_counts": {
+        "local_udp_host": 7,
+        "remote_udp_host": 4,
+        "local_tcp_host": 7
+      }
+    },
+    {
+      "version": "0.3.5",
+      "stun_configured": false,
+      "path": "TURN/TLS",
+      "started_at": "2026-12-10T16:18:23",
+      "result": "failed",
+      "selected_pair": {
+        "local": "relay",
+        "remote": "relay",
+        "relayProtocol": "tls",
+        "ice": "connected",
+        "pairState": "succeeded",
+        "localTypes": [
+          "relay"
+        ],
+        "remoteTypes": [
+          "relay"
+        ],
+        "peerCount": 1,
+        "localAddressClass": "public_ipv4",
+        "remoteAddressClass": "public_ipv4"
+      },
+      "first_frame_s": 11.859,
+      "video_interruption_s": 4.2,
+      "encoded_frames_discarded": 12,
+      "tap_to_recovered_marker_s": 6.94,
+      "phone_marker_at_timeout": 9,
+      "browser_marker_at_timeout": 8,
+      "deadline_s": 16,
+      "trace": [
+        {
+          "point": "before_loss",
+          "elapsed_s": 29.23,
+          "marker": 6,
+          "source_changes": 238,
+          "encoded": 55,
+          "keyframes": 1,
+          "presented": 77
+        },
+        {
+          "point": "during_loss",
+          "elapsed_s": 31.2,
+          "marker": 6,
+          "source_changes": 332,
+          "encoded": 78,
+          "keyframes": 1,
+          "presented": 77
+        },
+        {
+          "point": "after_loss",
+          "elapsed_s": 36.64,
+          "marker": 7,
+          "source_changes": 384,
+          "encoded": 89,
+          "keyframes": 2,
+          "presented": 78
+        },
+        {
+          "point": "timeout",
+          "elapsed_s": 59.44,
+          "marker": 8,
+          "source_changes": 439,
+          "encoded": 101,
+          "keyframes": 6,
+          "presented": 89
+        }
+      ]
+    },
+    {
+      "version": "0.3.6",
+      "stun_configured": true,
+      "path": "TURN/TLS",
+      "started_at": "2026-12-10T16:27:02",
+      "result": "passed",
+      "selected_pair": {
+        "local": "relay",
+        "remote": "relay",
+        "relayProtocol": "tls",
+        "ice": "connected",
+        "pairState": "succeeded",
+        "localTypes": [
+          "relay"
+        ],
+        "remoteTypes": [
+          "relay"
+        ],
+        "peerCount": 1,
+        "localAddressClass": "public_ipv4",
+        "remoteAddressClass": "public_ipv4"
+      },
+      "first_frame_s": 10.547,
+      "test_fault": "The receiver discarded encoded video for 4.2s and resumed at a keyframe; the control channel stayed open.",
+      "encoded_frames_discarded": 15,
+      "tap_to_recovered_marker_s": 4.88,
+      "clicks": 11,
+      "native_final": 11,
+      "browser_final": 11,
+      "mirror_rebuilds": 1,
+      "observed_markers": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ]
+    },
+    {
+      "version": "0.3.6",
+      "stun_configured": true,
+      "path": "direct-only",
+      "started_at": "2026-12-10T16:28:22",
+      "result": "failed",
+      "reason": "直连未建立，已启用仅直连模式",
+      "first_frame": false,
+      "candidate_types_controller": [
+        "host",
+        "srflx"
+      ],
+      "candidate_types_phone": [
+        "host",
+        "srflx"
+      ],
+      "selected_pair_seen": false,
+      "clicks": 0
+    }
+  ],
+  "self_hosted_stun_probe": {
+    "protocol": "STUN Binding over UDP",
+    "server_port": 3478,
+    "probe_network": "Windows on the separate phone's cellular hotspot",
+    "response_transaction_verified": true,
+    "xor_mapped_address_scope": "global IPv4"
+  },
+  "subsequent_ipv6_egress_checks": {
+    "scope": "Separate outbound checks, recorded after the WebRTC sessions",
+    "windows_on_separate_phone_hotspot": "public IPv6 egress verified",
+    "redmi_on_own_cellular": "public IPv6 egress verified"
+  },
+  "manual_mobile_chrome_to_redmi": {
+    "date": "2026-12-10",
+    "source": "User-pasted browser diagnostics from the direct-only test page",
+    "controller_network": "Mobile Chrome on the second phone's own cellular connection",
+    "controlled_network": "Redmi on its own cellular connection",
+    "path": "direct-only",
+    "result": "failed",
+    "last_ice_state": "checking",
+    "signaled_candidate_categories": {
+      "controller": [
+        "host / UDP / mDNS (address family hidden)",
+        "srflx / UDP / IPv4"
+      ],
+      "redmi": [
+        "host / TCP passive / IPv4",
+        "host / TCP passive / IPv4 private",
+        "host / TCP passive / IPv6 global unicast range",
+        "host / TCP passive / IPv6 other",
+        "host / UDP / IPv4",
+        "host / UDP / IPv4 private",
+        "host / UDP / IPv6 global unicast range",
+        "host / UDP / IPv6 other",
+        "srflx / UDP / IPv4"
+      ]
+    },
+    "browser_candidate_pair_stats": {
+      "observed_pairs": 16,
+      "requests_sent": 288,
+      "responses_received": 0
+    },
+    "selected_pair_seen": false,
+    "control_channel_opened": false,
+    "first_frame_seen": false,
+    "relay_acceptance": "pending"
+  },
+  "manual_mobile_chrome_both_hotspots_off": {
+    "date": "2026-12-10",
+    "source": "User-pasted browser diagnostics from the direct-only test page",
+    "controller_network": "Mobile Chrome on the second phone's own cellular connection",
+    "controlled_network": "Redmi on its own cellular connection",
+    "hotspot_state": "Both phones' hotspots off, confirmed by user",
+    "path": "direct-only",
+    "result": "failed",
+    "last_ice_state": "checking",
+    "signaled_candidate_categories": {
+      "controller": [
+        "host / UDP / mDNS (address family hidden)",
+        "srflx / UDP / IPv4"
+      ],
+      "redmi": [
+        "host / TCP passive / IPv4",
+        "host / TCP passive / IPv6 other",
+        "host / UDP / IPv4",
+        "host / UDP / IPv4 private",
+        "host / UDP / IPv6 global unicast range",
+        "host / UDP / IPv6 other",
+        "srflx / UDP / IPv4"
+      ]
+    },
+    "redmi_project_log": {
+      "interface_policy": "android-monitor",
+      "checking_to_failed_s": 15.203,
+      "selected_pair_logged": false
+    },
+    "browser_trickled_remote_candidate_add_errors": 0,
+    "browser_candidate_pair_stats": {
+      "observed_pairs": 14,
+      "requests_sent": 281,
+      "responses_received": 0,
+      "requests_received": 0,
+      "responses_sent": 0,
+      "groups": [
+        {
+          "controller": "host / UDP / address unknown",
+          "redmi": "host / UDP / address unknown",
+          "observed_pairs": 8,
+          "requests_sent": 225,
+          "responses_received": 0,
+          "requests_received": 0,
+          "responses_sent": 0
+        },
+        {
+          "controller": "host / UDP / address unknown",
+          "redmi": "srflx / UDP / IPv4",
+          "observed_pairs": 2,
+          "requests_sent": 56,
+          "responses_received": 0,
+          "requests_received": 0,
+          "responses_sent": 0
+        },
+        {
+          "controller": "host / TCP / address unknown",
+          "redmi": "host / TCP / address unknown",
+          "observed_pairs": 4,
+          "requests_sent": 0,
+          "responses_received": 0,
+          "requests_received": 0,
+          "responses_sent": 0
+        }
+      ]
+    },
+    "selected_pair_seen": false,
+    "control_channel_opened": false,
+    "first_frame_seen": false,
+    "relay_acceptance": "pending"
+  },
+  "manual_mobile_chrome_cloudflare_stun": {
+    "date": "2026-12-10",
+    "source": "User-pasted browser diagnostics from the opt-in Cloudflare STUN direct-only test page",
+    "controller_network": "Mobile Chrome on the second phone's own cellular connection",
+    "controlled_network": "Redmi on its own cellular connection",
+    "path": "direct-only",
+    "result": "failed",
+    "last_ice_state": "checking",
+    "additional_stun": {
+      "provider": "Cloudflare",
+      "scope": "controller browser only",
+      "mapped_address_families_observed": [
+        "IPv4",
+        "IPv6"
+      ]
+    },
+    "signaled_candidate_categories": {
+      "controller": [
+        "host / UDP / mDNS (address family hidden)",
+        "srflx / UDP / IPv4",
+        "srflx / UDP / IPv6 global unicast range"
+      ],
+      "redmi": [
+        "host / TCP passive / IPv4",
+        "host / TCP passive / IPv6 other",
+        "host / UDP / IPv4",
+        "host / UDP / IPv4 private",
+        "host / UDP / IPv6 global unicast range",
+        "host / UDP / IPv6 other",
+        "srflx / UDP / IPv4"
+      ]
+    },
+    "browser_trickled_remote_candidate_add_errors": 0,
+    "browser_candidate_pair_stats": {
+      "observed_pairs": 18,
+      "requests_sent": 284,
+      "responses_received": 0,
+      "requests_received": 0,
+      "responses_sent": 0,
+      "groups": [
+        {
+          "controller": "host / UDP / address unknown",
+          "redmi": "host / UDP / IPv6 other",
+          "redmi_category_source": "matched accepted remote signaling",
+          "observed_pairs": 2,
+          "requests_sent": 58,
+          "responses_received": 0,
+          "requests_received": 0,
+          "responses_sent": 0
+        },
+        {
+          "controller": "host / UDP / address unknown",
+          "redmi": "host / UDP / IPv6 global unicast range",
+          "redmi_category_source": "matched accepted remote signaling",
+          "observed_pairs": 2,
+          "requests_sent": 56,
+          "responses_received": 0,
+          "requests_received": 0,
+          "responses_sent": 0
+        },
+        {
+          "controller": "host / TCP / address unknown",
+          "redmi": "host / TCP / IPv6 other",
+          "redmi_category_source": "matched accepted remote signaling",
+          "observed_pairs": 4,
+          "requests_sent": 0,
+          "responses_received": 0,
+          "requests_received": 0,
+          "responses_sent": 0
+        },
+        {
+          "controller": "host / TCP / address unknown",
+          "redmi": "host / TCP / IPv4",
+          "redmi_category_source": "matched accepted remote signaling",
+          "observed_pairs": 4,
+          "requests_sent": 0,
+          "responses_received": 0,
+          "requests_received": 0,
+          "responses_sent": 0
+        },
+        {
+          "controller": "host / UDP / address unknown",
+          "redmi": "host / UDP / IPv4",
+          "redmi_category_source": "matched accepted remote signaling",
+          "observed_pairs": 2,
+          "requests_sent": 58,
+          "responses_received": 0,
+          "requests_received": 0,
+          "responses_sent": 0
+        },
+        {
+          "controller": "host / UDP / address unknown",
+          "redmi": "host / UDP / IPv4 private",
+          "redmi_category_source": "matched accepted remote signaling",
+          "observed_pairs": 2,
+          "requests_sent": 56,
+          "responses_received": 0,
+          "requests_received": 0,
+          "responses_sent": 0
+        },
+        {
+          "controller": "host / UDP / address unknown",
+          "redmi": "srflx / UDP / IPv4",
+          "redmi_category_source": "browser stats",
+          "observed_pairs": 2,
+          "requests_sent": 56,
+          "responses_received": 0,
+          "requests_received": 0,
+          "responses_sent": 0
+        }
+      ]
+    },
+    "selected_pair_seen": false,
+    "control_channel_opened": false,
+    "first_frame_seen": false,
+    "relay_acceptance": "pending"
+  }
+}

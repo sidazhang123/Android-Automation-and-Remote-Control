@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -199,6 +200,92 @@ func TestDirectOnlyAndDisconnect(t *testing.T) {
 	w.Close()
 	if recv(t, p, "end")["reason"] != "peer_disconnected" {
 		t.Fatal("disconnect not propagated")
+	}
+}
+
+func TestImmediateRelayReservesSlotAndConfiguresPhoneBeforeOffer(t *testing.T) {
+	f := setup(t)
+	id1, token1, owner1 := f.pair()
+	id2, token2, owner2 := f.pair()
+	phone, web := f.ws(token1, ""), f.ws("", owner1)
+	phone2, web2 := f.ws(token2, ""), f.ws("", owner2)
+	start := message{"type": "connect", "deviceId": id1, "relayOnly": true}
+	compete := message{"type": "connect", "deviceId": id2, "relayOnly": true}
+	send(t, web, start)
+	session := recv(t, web, "session")
+	sid := session["sessionId"]
+	phoneSession := recv(t, phone, "session")
+	if session["relayOnly"] != true || phoneSession["sessionId"] != sid || phoneSession["relayOnly"] != true ||
+		session["relayDiagnostics"] != true || phoneSession["relayDiagnostics"] != true {
+		t.Fatal("initial relay mode must reach both endpoints")
+	}
+	ice := session["iceServers"].([]any)
+	if len(ice) != 1 {
+		t.Fatal("expected TURN-only configuration")
+	}
+	server := ice[0].(map[string]any)
+	if !reflect.DeepEqual(server["urls"], []any{f.a.cfg.turn[0]}) {
+		t.Fatal("unexpected initial relay URLs")
+	}
+	username := server["username"].(string)
+	mac := hmac.New(sha1.New, []byte(f.a.cfg.turnSecret))
+	mac.Write([]byte(username))
+	if !strings.HasSuffix(username, ":"+sid.(string)+":web") || server["credential"] != base64.StdEncoding.EncodeToString(mac.Sum(nil)) {
+		t.Fatal("expected a valid credential for this session")
+	}
+	phoneICE := phoneSession["iceServers"].([]any)
+	phoneTURN := phoneICE[0].(map[string]any)
+	phoneUser := phoneTURN["username"].(string)
+	mac.Reset()
+	mac.Write([]byte(phoneUser))
+	if !strings.HasSuffix(phoneUser, ":"+sid.(string)+":phone") || phoneTURN["credential"] != base64.StdEncoding.EncodeToString(mac.Sum(nil)) || phoneTURN["credential"] == server["credential"] {
+		t.Fatal("expected distinct valid role-scoped credentials")
+	}
+	// A second phone cannot claim the slot even before the first phone is ready.
+	send(t, web2, compete)
+	if recv(t, web2, "error")["code"] != "relay_busy" {
+		t.Fatal("missing early slot reservation")
+	}
+	send(t, phone, message{"type": "ready", "sessionId": sid})
+	recv(t, web, "ready")
+	offer := "v=0\r\na=candidate:1 1 UDP 1 192.0.2.1 9000 typ relay\r\n"
+	send(t, web, message{"type": "offer", "sessionId": sid, "sdp": offer})
+	if update := recv(t, phone, "relay"); update["sessionId"] != sid || !reflect.DeepEqual(update["iceServers"], phoneICE) {
+		t.Fatal("phone's startup relay changed its own initial credentials")
+	}
+	if recv(t, phone, "offer")["sdp"] != offer {
+		t.Fatal("relayed initial offer did not reach phone")
+	}
+	send(t, web, message{"type": "relay", "sessionId": sid})
+	if len(recv(t, web, "relay")["iceServers"].([]any)) != 1 {
+		t.Fatal("relay-only credential renewal must retain TURN-only configuration")
+	}
+	recv(t, phone, "relay")
+	send(t, web, message{"type": "end", "sessionId": sid})
+	recv(t, web, "end")
+	recv(t, phone, "end")
+	send(t, web2, compete)
+	recv(t, web2, "session")
+	recv(t, phone2, "session")
+}
+
+func TestImmediateRelayUnavailableLeavesDeviceReadyForAutomaticMode(t *testing.T) {
+	f := setup(t)
+	f.a.hub.cfg.turn = nil
+	id, token, owner := f.pair()
+	phone, web := f.ws(token, ""), f.ws("", owner)
+	send(t, web, message{"type": "connect", "deviceId": id, "directOnly": true, "relayOnly": true})
+	if recv(t, web, "error")["code"] != "invalid_message" {
+		t.Fatal("conflicting policies accepted")
+	}
+	send(t, web, message{"type": "connect", "deviceId": id, "relayOnly": true})
+	if recv(t, web, "error")["code"] != "relay_unavailable" {
+		t.Fatal("relay-only must report unavailable TURN before opening a session")
+	}
+	send(t, web, message{"type": "connect", "deviceId": id})
+	session := recv(t, web, "session")
+	if session["relayOnly"] == true || !reflect.DeepEqual(session, recv(t, phone, "session")) {
+		t.Fatal("failed attempts must leave no prior phone session or device reservation")
 	}
 }
 func TestHTTPFailureModes(t *testing.T) {

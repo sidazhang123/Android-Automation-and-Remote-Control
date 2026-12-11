@@ -25,8 +25,8 @@ public final class WakeActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         TextView message = new TextView(this); message.setGravity(android.view.Gravity.CENTER);
         message.setText("已配对的远控会话正在唤醒屏幕"); setContentView(message);
-        deadline = SystemClock.elapsedRealtime()+5000;
-        handler.postDelayed(() -> complete("wake_timeout"),5200);
+        deadline = request.deadline;
+        handler.postDelayed(() -> complete("wake_timeout"),request.remaining());
     }
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);

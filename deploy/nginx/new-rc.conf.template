@@ -1,0 +1,93 @@
+# Include once inside the existing port-80 business server.
+listen 443 ssl;
+listen [::]:443 ssl;
+ssl_certificate __PROJECT_ROOT__/tls/fullchain.pem;
+ssl_certificate_key __PROJECT_ROOT__/tls/key.pem;
+
+# Check the original Host, including any explicit port, on the device paths.
+set $new_rc_device_authority $http_host;
+if ($http_host = __PUBLIC_IP__:443) {
+    set $new_rc_device_authority __PUBLIC_IP__;
+}
+
+# Earlier versions issued a 32-byte, unpadded base64url grant at Path=/.
+# Move it before the first ordinary HTTPS request can reach a business app.
+set $new_rc_migrate_grant 0;
+set $new_rc_legacy_grant "";
+if ($http_cookie ~ "(?:^|;[[:blank:]]*)rc_browser=([A-Za-z0-9_-]{42}[AEIMQUYcgkosw048])(?:;|$)") {
+    set $new_rc_legacy_grant $1;
+    set $new_rc_migrate_grant 1;
+}
+if ($scheme != https) { set $new_rc_migrate_grant 0; }
+if ($new_rc_device_authority != __PUBLIC_IP__) { set $new_rc_migrate_grant 0; }
+# A raw cookie-scoped path must still be a portal path after nginx normalizes it.
+set $new_rc_scoped_path 0;
+if ($request_uri ~ "^/new_rc/") { set $new_rc_scoped_path 1; }
+if ($uri ~ "^/new_rc(?:/|$)") {
+    set $new_rc_migrate_grant 0;
+    set $new_rc_scoped_path 0;
+}
+if ($new_rc_scoped_path) { return 400; }
+if ($new_rc_migrate_grant) { return 471; }
+error_page 471 = @new_rc_migrate_grant;
+
+location @new_rc_migrate_grant {
+    access_log off;
+    if ($new_rc_migrate_grant = 0) { return 471; }
+    # A fixed authority and a leading slash also cover double-slash paths.
+    if ($request_uri !~ "^/") { return 400; }
+    add_header Cache-Control "private, no-store";
+    add_header Set-Cookie "rc_browser=$new_rc_legacy_grant; Path=/new_rc/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict";
+    add_header Set-Cookie "rc_browser=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict";
+    return 307 https://__PUBLIC_IP__$request_uri;
+}
+
+location = /new_rc {
+    access_log off;
+    return 302 https://__PUBLIC_IP__:3389/new_rc/$is_args$args;
+}
+
+location ^~ /new_rc/ {
+    access_log off;
+    return 302 https://__PUBLIC_IP__:3389$request_uri;
+}
+
+location ^~ /.well-known/acme-challenge/ {
+    root __PROJECT_ROOT__/acme/webroot;
+    default_type text/plain;
+    try_files $uri =404;
+}
+
+# Native clients paired on the original HTTPS address keep using that origin.
+location ~ ^/api/device/(?:enroll|register|pairing|revoke|wake-check)$ {
+    access_log off;
+    if ($scheme != https) { return 404; }
+    if ($new_rc_device_authority != __PUBLIC_IP__) { return 421; }
+    if ($request_method != POST) { return 405; }
+    proxy_pass http://unix:__PROJECT_ROOT__/run/device/device.sock;
+    proxy_set_header Host __PUBLIC_IP__;
+    proxy_set_header Cookie "";
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Forwarded "";
+}
+
+location = /ws {
+    access_log off;
+    if ($scheme != https) { return 404; }
+    if ($new_rc_device_authority != __PUBLIC_IP__) { return 421; }
+    if ($request_method != GET) { return 405; }
+    if ($http_authorization !~ "^Bearer [^ ]+$") { return 404; }
+    proxy_pass http://unix:__PROJECT_ROOT__/run/device/device.sock;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host __PUBLIC_IP__;
+    proxy_set_header Cookie "";
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Forwarded "";
+    proxy_read_timeout 150s;
+}

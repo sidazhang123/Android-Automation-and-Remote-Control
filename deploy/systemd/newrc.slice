@@ -1,0 +1,6 @@
+[Unit]
+Description=Resource budget for Android Web Remote Control
+
+[Slice]
+CPUQuota=80%
+MemoryMax=500000000

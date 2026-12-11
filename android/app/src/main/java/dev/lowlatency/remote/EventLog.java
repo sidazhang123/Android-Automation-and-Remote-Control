@@ -20,11 +20,17 @@ final class EventLog {
         COORDINATOR_OFFLINE("与协调服务的连接已断开"), NETWORK_RETRY("等待重试网络连接"),
         IDENTITY_ERROR("设备身份校验暂未成功"), WAITING_UNLOCK("等待本机解锁"),
         SESSION_STARTED("已接受浏览器的控制会话"), SESSION_ENDED("控制会话已结束"),
+        STANDBY_SLEEP("重连等待结束，已请求系统息屏锁屏"),
+        STANDBY_LOCAL_USE("等待重连时本机有操作，已取消自动息屏"),
+        STANDBY_FAILED("自动息屏锁屏未能完成，已释放亮屏锁，由系统管理待机"),
         WAKE_FAILED("手机未能唤醒屏幕"), WAKE_TIMEOUT("等待唤醒或解除锁屏超时"),
         CAPTURE_PERMISSION_MISSING("屏幕采集缺少 Root 授权或本次系统录屏许可"),
         MEDIA_READY("屏幕采集已就绪，等待浏览器协商传输"),
+        SHUTDOWN_REQUESTED("已配对的控制端请求关机"), SHUTDOWN_FAILED("未能向 Android 提交关机"),
         BOOT_OPTION_ON("已开启开机自动启用"), BOOT_OPTION_OFF("已关闭开机自动启用"),
-        ROOT_OK("Root 检查通过"), ROOT_UNAVAILABLE("Root 检查未通过"),
+        ROOT_OK("Root 检查通过"), ROOT_UNAVAILABLE("未取得 Root shell 授权"),
+        ROOT_BIND_FAILED("Root 采集助手未能建立 Binder 连接"),
+        ROOT_MIRROR_FAILED("Root 助手已连接，但系统未能建立屏幕镜像"),
         CALLER_GRANTED("已授权一个外部调用方"), CALLER_REVOKED("已撤销一个外部调用方"),
         BROWSERS_REVOKED("已撤销所有浏览器配对"), SHARED_FOLDER_SET("已更新允许收发的目录");
 
@@ -52,7 +58,7 @@ final class EventLog {
         String next = append(previous, event, now);
         if (next.equals(previous)) return;
         SharedPreferences.Editor change = prefs.edit().putString("history", next);
-        if (event == Event.ROOT_OK || event == Event.ROOT_UNAVAILABLE)
+        if (event == Event.ROOT_OK || event == Event.ROOT_UNAVAILABLE || event == Event.ROOT_BIND_FAILED)
             change.putString("lastRootCheck", row(now, event));
         change.apply();
     }

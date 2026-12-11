@@ -8,7 +8,18 @@ final class ServicePreferences {
     static final String AUTO="autoStartOnBoot";
     static final String BOOT="serviceBootCount";
     static final String OPEN="resumeOnOpen";
+    private static final String STANDBY_REVISION="standbyRevision";
     private static volatile int cachedBoot=BootPolicy.UNKNOWN;
+
+    static long standbyRevision(Context context){
+        return Store.prefs(context).getLong(STANDBY_REVISION,0);
+    }
+    /** Alarm, owner action and WebSocket transitions share a durable order across process death and reboot. */
+    static synchronized long nextStandbyRevision(Context context){
+        long next=Math.addExact(standbyRevision(context),1L);
+        commit(Store.prefs(context).edit().putLong(STANDBY_REVISION,next));
+        return next;
+    }
 
     static int boot(Context context){
         if(cachedBoot!=BootPolicy.UNKNOWN)return cachedBoot;

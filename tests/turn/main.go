@@ -22,6 +22,33 @@ type tally struct {
 	out atomic.Int64
 }
 
+// Fault injection is confined to this loopback fixture. Drop media RTP while
+// leaving RTCP feedback, ICE checks and SCTP data-channel traffic intact.
+type lossGate struct {
+	turn.RelayAddressGenerator
+	enabled atomic.Bool
+	dropped atomic.Int64
+}
+type gatedRelay struct {
+	net.PacketConn
+	gate *lossGate
+}
+
+func (g *lossGate) AllocatePacketConn(network string, port int) (net.PacketConn, net.Addr, error) {
+	c, a, e := g.RelayAddressGenerator.AllocatePacketConn(network, port)
+	if e != nil {
+		return nil, nil, e
+	}
+	return &gatedRelay{c, g}, a, nil
+}
+func (r *gatedRelay) WriteTo(b []byte, a net.Addr) (int, error) {
+	if r.gate.enabled.Load() && len(b) >= 12 && b[0]>>6 == 2 && !(b[1] >= 192 && b[1] <= 223) {
+		r.gate.dropped.Add(1)
+		return len(b), nil
+	}
+	return r.PacketConn.WriteTo(b, a)
+}
+
 type counted struct {
 	net.PacketConn
 	*tally
@@ -74,7 +101,7 @@ func main() {
 	auth := turn.LongTermTURNRESTAuthHandler(secret, logging.NewDefaultLoggerFactory().NewLogger("test"))
 	config := turn.ServerConfig{Realm: "local-integration", AuthHandler: auth}
 	permissions := func(_ net.Addr, peer net.IP) bool { return peer.To4() != nil && peer.IsLoopback() }
-	generator := &turn.RelayAddressGeneratorStatic{RelayAddress: net.IPv4(127, 0, 0, 1), Address: "127.0.0.1"}
+	generator := &lossGate{RelayAddressGenerator: &turn.RelayAddressGeneratorStatic{RelayAddress: net.IPv4(127, 0, 0, 1), Address: "127.0.0.1"}}
 	counts := new(tally)
 	var port int
 	if value := os.Getenv("RC_TEST_TURN_TCP_PORT"); value != "" {
@@ -128,8 +155,15 @@ func main() {
 	}
 	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {
-		if scanner.Text() == "stats" {
+		switch scanner.Text() {
+		case "stats":
 			stats()
+		case "block-rtp":
+			generator.enabled.Store(true)
+			fmt.Println("blocked")
+		case "allow-rtp":
+			generator.enabled.Store(false)
+			fmt.Println(generator.dropped.Load())
 		}
 	}
 }

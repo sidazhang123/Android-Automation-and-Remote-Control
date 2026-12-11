@@ -25,6 +25,7 @@ final class TouchInput {
         Finger(int slot) { this.slot = slot; }
     }
     private final LinkedHashMap<Integer,Finger> fingers = new LinkedHashMap<>();
+    boolean hasActiveContacts() { return !fingers.isEmpty(); }
 
     private void send(InputEvent event) throws Exception {
         if (inject == null) {
@@ -50,11 +51,12 @@ final class TouchInput {
         send(new KeyEvent(now,now,KeyEvent.ACTION_DOWN,code,0,0,KeyCharacterMap.VIRTUAL_KEYBOARD,0,0,InputDevice.SOURCE_KEYBOARD));
         send(new KeyEvent(now,SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,code,0,0,KeyCharacterMap.VIRTUAL_KEYBOARD,0,0,InputDevice.SOURCE_KEYBOARD));
     }
-    void text(String value) throws Exception {
+    boolean text(String value) throws Exception {
         if (value.length() > 4096) throw new IllegalArgumentException("Text too long");
         KeyEvent[] events = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(value.toCharArray());
-        if (events == null) throw new IllegalStateException("请在手机上选用“远控文字输入”键盘后再输入中文");
+        if (events == null) return false;
         for (KeyEvent event : events) send(event);
+        return true;
     }
     void reset() {
         if (!fingers.isEmpty()) try { motion(MotionEvent.ACTION_CANCEL); } catch (Exception ignored) {}

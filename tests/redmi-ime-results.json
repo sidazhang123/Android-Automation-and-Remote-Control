@@ -3,5 +3,24 @@
   "characters": 4,
   "originalDefaultRestored": true,
   "originalEnabledListRestored": true,
-  "subtypeSettingsRestored": true
+  "subtypeSettingsRestored": true,
+  "public_relay_0_3_7": {
+    "device": "Redmi Note 10, Android 13, MIUI 14",
+    "android_version": "0.3.7",
+    "apk_sha256": "48dc86d0dd0575953757feda7244c2759dcbadda72a6ff2c5a556042fb3c3e82",
+    "path": "public TURN/TLS; browser used the served text form and observed its selected relay candidate",
+    "editor": "project TestActivity native EditText",
+    "method": "owner-enabled Android 13 accessibility input method",
+    "dedicated_project_keyboard_enabled": false,
+    "submitted_texts": [
+      "Code 42!",
+      "远控中文",
+      "图A，9！",
+      "图A，9！"
+    ],
+    "web_acknowledged_count": 4,
+    "native_editor_exact_match": true,
+    "default_and_enabled_ime_match_pre_upgrade": true,
+    "disposable_browser_grant_removed": true
+  }
 }

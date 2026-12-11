@@ -57,6 +57,15 @@ func openStore(path string) (*store, error) {
 CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, token BLOB UNIQUE NOT NULL);
 CREATE TABLE IF NOT EXISTS pairing (code BLOB PRIMARY KEY, device TEXT UNIQUE NOT NULL REFERENCES devices(id), exp INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS grants (browser BLOB NOT NULL, device TEXT NOT NULL REFERENCES devices(id), exp INTEGER NOT NULL, PRIMARY KEY(browser,device));
+CREATE TABLE IF NOT EXISTS wake_requests (
+  browser BLOB NOT NULL, device TEXT NOT NULL, exp INTEGER NOT NULL,
+  PRIMARY KEY(browser,device), FOREIGN KEY(browser,device) REFERENCES grants(browser,device) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS wake_by_device ON wake_requests(device,exp);
+CREATE TABLE IF NOT EXISTS device_standby (
+  device TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL, mode TEXT NOT NULL, seen_at INTEGER NOT NULL, changed_ns INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS server_meta (key TEXT PRIMARY KEY, value BLOB NOT NULL);
 INSERT OR IGNORE INTO server_meta(key,value) VALUES('site_id',randomblob(32));
 CREATE TABLE IF NOT EXISTS auto_installs (device TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE, last_seen INTEGER NOT NULL, paired INTEGER NOT NULL DEFAULT 0);
@@ -66,6 +75,10 @@ CREATE INDEX IF NOT EXISTS auto_idle ON auto_installs(paired,last_seen);`)
 		return nil, err
 	}
 	s := &store{db: db}
+	if err = s.initWakePush(); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err = db.QueryRow("SELECT value FROM server_meta WHERE key='site_id'").Scan(&s.siteID); err != nil {
 		db.Close()
 		return nil, err
@@ -86,10 +99,16 @@ func (s *store) derive(key []byte, label string) []byte {
 	return h.Sum(nil)
 }
 func pruneTx(tx *sql.Tx, now time.Time) error {
+	if _, e := tx.Exec("DELETE FROM wake_requests WHERE exp<=?", now.Unix()); e != nil {
+		return e
+	}
 	if _, e := tx.Exec("DELETE FROM pairing WHERE exp<=?", now.Unix()); e != nil {
 		return e
 	}
 	if _, e := tx.Exec("DELETE FROM grants WHERE exp<=?", now.Unix()); e != nil {
+		return e
+	}
+	if _, e := tx.Exec("DELETE FROM wake_push_subscriptions WHERE NOT EXISTS (SELECT 1 FROM grants WHERE grants.browser=wake_push_subscriptions.browser)"); e != nil {
 		return e
 	}
 	_, e := tx.Exec(`DELETE FROM devices WHERE id IN (
@@ -264,13 +283,20 @@ func (s *store) revoke(id string) error {
 }
 
 type deviceView struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Online bool   `json:"online"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Online        bool   `json:"online"`
+	Availability  string `json:"availability"`
+	StandbySeenAt int64  `json:"standbySeenAt,omitempty"`
+	WakeExpiresAt int64  `json:"wakeExpiresAt,omitempty"`
 }
 
 func (s *store) list(hash []byte) ([]deviceView, error) {
-	rows, err := s.db.Query("SELECT d.id,d.name FROM devices d JOIN grants g ON g.device=d.id WHERE g.browser=? AND g.exp>? ORDER BY name,id", hash, time.Now().Unix())
+	now := time.Now().Unix()
+	rows, err := s.db.Query(`SELECT d.id,d.name,COALESCE(w.exp,0),COALESCE(st.seen_at,0) FROM devices d
+		JOIN grants g ON g.device=d.id LEFT JOIN wake_requests w ON w.device=d.id AND w.browser=g.browser AND w.exp>?
+		LEFT JOIN device_standby st ON st.device=d.id AND st.seen_at>? AND st.seen_at<=?
+		WHERE g.browser=? AND g.exp>? ORDER BY name,id`, now, now-int64(standbyValidity/time.Second), now, hash, now)
 	if err != nil {
 		return nil, err
 	}
@@ -278,8 +304,12 @@ func (s *store) list(hash []byte) ([]deviceView, error) {
 	out := []deviceView{}
 	for rows.Next() {
 		var d deviceView
-		if err = rows.Scan(&d.ID, &d.Name); err != nil {
+		if err = rows.Scan(&d.ID, &d.Name, &d.WakeExpiresAt, &d.StandbySeenAt); err != nil {
 			return nil, err
+		}
+		d.Availability = "offline"
+		if d.StandbySeenAt != 0 {
+			d.Availability = "wakeable"
 		}
 		out = append(out, d)
 	}

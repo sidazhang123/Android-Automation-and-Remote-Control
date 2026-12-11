@@ -15,9 +15,14 @@ final class Http {
         return "https://"+u.getRawAuthority();
     }
     static JSONObject post(String origin,String path,String bearer,JSONObject data) throws Exception {
+        return post(origin,path,bearer,data,10000,false);
+    }
+    /** 单次待机检查可指定短超时并在响应后关闭连接；常规 API 保留原有复用策略。 */
+    static JSONObject post(String origin,String path,String bearer,JSONObject data,int timeout,boolean close) throws Exception {
         HttpsURLConnection c=(HttpsURLConnection)new URL(origin+path).openConnection();
-        c.setConnectTimeout(10000); c.setReadTimeout(10000); c.setInstanceFollowRedirects(false);
+        c.setConnectTimeout(timeout); c.setReadTimeout(timeout); c.setInstanceFollowRedirects(false);
         try {
+            if(close)c.setRequestProperty("Connection","close");
             c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");
             if(bearer!=null)c.setRequestProperty("Authorization","Bearer "+bearer);
             try(OutputStream out=c.getOutputStream()){out.write(data.toString().getBytes(StandardCharsets.UTF_8));}

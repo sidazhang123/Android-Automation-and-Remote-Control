@@ -13,8 +13,8 @@ final class BootPolicy {
     static int backoffSeconds(int failures){
         return failures>=6?45:1<<Math.max(0,failures);
     }
-    static boolean protectsOwner(boolean externalPrompt,boolean rotation,boolean editorVisible,boolean editorAsleep){
-        return externalPrompt||rotation||editorVisible||editorAsleep;
+    static boolean protectsOwner(boolean permissionPrompt,boolean externalPrompt,boolean rotating){
+        return permissionPrompt||externalPrompt||rotating;
     }
     private BootPolicy(){}
 }

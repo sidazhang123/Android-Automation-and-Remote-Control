@@ -64,14 +64,16 @@ def filter_storage(path, endpoint):
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
         host = urlsplit(endpoint).hostname
+        portal = urlsplit(endpoint).path.rstrip("/") == "/new_rc"
+        names = {"rc_browser", "rc_portal"} if portal else {"rc_browser"}
         cookies = [
             c
             for c in data["cookies"]
-            if c["name"] == "rc_browser"
+            if c["name"] in names
             and c.get("domain", "").lstrip(".").lower() == host
-            and c.get("path") == "/"
+            and c.get("path") == ("/new_rc/" if portal else "/")
         ]
-        if len(cookies) != 1:
+        if len(cookies) != len(names) or {c["name"] for c in cookies} != names:
             raise ValueError()
         return {"cookies": cookies, "origins": []}
     except (OSError, UnicodeError, ValueError, TypeError, KeyError):
@@ -79,7 +81,8 @@ def filter_storage(path, endpoint):
 
 
 def api(ctx, endpoint, path, body=None):
-    kwargs = dict(headers={"Origin": endpoint}, max_redirects=0, timeout=5000)
+    parts = urlsplit(endpoint)
+    kwargs = dict(headers={"Origin": f"{parts.scheme}://{parts.netloc}"}, max_redirects=0, timeout=5000)
     response = (
         ctx.request.get(endpoint + path, **kwargs)
         if body is None
@@ -149,6 +152,25 @@ WAKE_HOOK = r"""(() => {
 })()"""
 
 
+def standby_endpoint(value):
+    """待机测试允许独立根入口和部署的 /new_rc/ 入口，保留既有来源验证。"""
+    parsed = urlsplit(value)
+    if parsed.path.rstrip("/") == "/new_rc" and not parsed.query and not parsed.fragment:
+        return origin(f"{parsed.scheme}://{parsed.netloc}") + "/new_rc"
+    return origin(value)
+
+
+def request_sleeping_device(button, remaining_ms):
+    """遇到离线手机时通过真实网页登记；等待设备恢复后由调用方显式点击连接。"""
+    button.wait_for(state="visible", timeout=remaining_ms)
+    if button.is_enabled():
+        return False
+    action = button.locator("..").get_by_role("button", name=re.compile(r"^(?:登记唤醒|尝试登记|请求唤醒)"))
+    if action.count():
+        action.click(timeout=remaining_ms)
+    return True
+
+
 def wake(ctx, endpoint, device_id, timeout):
     start = time.monotonic()
     end = start + timeout
@@ -166,13 +188,14 @@ def wake(ctx, endpoint, device_id, timeout):
         page.add_init_script(OBSERVE_RTC)
         page.add_init_script(WAKE_HOOK)
         page.goto(
-            endpoint, wait_until="domcontentloaded", timeout=min(timeout * 1000, 10000)
+            endpoint + "/", wait_until="domcontentloaded", timeout=min(timeout * 1000, 10000)
         )
         if not page.url.startswith(endpoint + "/") or not page.evaluate(
             "window.isSecureContext"
         ):
             raise Stop("unexpected_or_untrusted_origin")
         target = page.locator('button[data-device-id="' + device_id + '"]')
+        result["wake_registration_needed"] = request_sleeping_device(target, max(1, int((end-time.monotonic())*1000)))
         target.click(timeout=max(1, int((end - time.monotonic()) * 1000)))
         while time.monotonic() < end:
             state = page.evaluate("()=>window.__standbyProbe()")
@@ -188,6 +211,9 @@ def wake(ctx, endpoint, device_id, timeout):
             page.wait_for_timeout(150)
         rtc = page.evaluate("()=>window.__markerRtc()")
         result["actual_path"] = rtc.get("path", "unknown")
+        result["local_type"] = rtc.get("local_type")
+        result["remote_type"] = rtc.get("remote_type")
+        result["relay_protocol"] = rtc.get("relay_protocol")
         result["decoded_frames"] = rtc.get("decoded_frames")
         result["status"] = classify_wake(result)
     except Exception:
@@ -256,8 +282,8 @@ def observe(args, emit):
                 r"[A-Za-z0-9_-]{1,128}", target
             ):
                 raise Stop("require_one_authorized_device_or_explicit_id")
-            if server_presence(ctx, args.origin, target) != "online":
-                raise Stop("baseline_target_not_online")
+            if server_presence(ctx, args.origin, target) == "unknown":
+                raise Stop("baseline_target_unavailable")
             if not args.screen_off_confirmed:
                 if not sys.stdin.isatty():
                     raise Stop("screen_off_confirmation_required")
@@ -288,6 +314,7 @@ def observe(args, emit):
             emit("wake", **final)
             emit(
                 "complete",
+                public_network_acceptance="unverified",
                 duration_at_least_30_minutes=result["observed_s"] >= 1800,
                 sampled_presence=result["sampled_presence"],
                 wake=final["status"],
@@ -296,7 +323,7 @@ def observe(args, emit):
             )
             return (
                 0
-                if result["sampled_presence"] == "online_at_all_samples"
+                if result["coverage_complete"] and not result["sample_counts"]["unknown"]
                 and final["status"] == "frame_and_control_ack"
                 else 1
             )
@@ -327,7 +354,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     obs = sub.add_parser("observe")
-    obs.add_argument("--origin", type=origin, required=True)
+    obs.add_argument("--origin", type=standby_endpoint, required=True)
     obs.add_argument(
         "--storage-state",
         type=Path,
@@ -345,7 +372,7 @@ def main():
         help="seconds between coordinator-only samples",
     )
     obs.add_argument(
-        "--deadline", type=int, default=45, help="seconds for the terminal wake attempt"
+        "--deadline", type=int, default=900, help="seconds for registration, device check and session startup"
     )
     obs.add_argument(
         "--power",
@@ -388,7 +415,7 @@ def main():
     if not (
         0 < args.minutes <= 10080
         and 1 <= args.interval <= 3600
-        and 1 <= args.deadline <= 180
+        and 1 <= args.deadline <= 1800
     ):
         parser.error("minutes/interval/deadline out of range")
     if args.interval > args.minutes * 60 / 2:

@@ -91,11 +91,10 @@ public final class StandbyPolicyTest {
         ServicePreferences.runtime(oldOn,true);
         check(ServicePreferences.reconcile(oldOn,false),"explicit legal start does not need boot count");
 
-        check(!BootPolicy.protectsOwner(false,false,false,false),"hidden ordinary settings no longer block idle control");
-        check(BootPolicy.protectsOwner(true,false,false,false),"system consent overlay remains protected even without app focus");
-        check(BootPolicy.protectsOwner(false,true,false,false),"rotation gap is protected");
-        check(BootPolicy.protectsOwner(false,false,true,false),"visible advanced settings are protected");
-        check(BootPolicy.protectsOwner(false,false,false,true),"sleeping owner editor is protected");
+        check(!BootPolicy.protectsOwner(false,false,false),"ordinary pages allow a paired session");
+        check(BootPolicy.protectsOwner(true,false,false),"owner confirmation stays local");
+        check(BootPolicy.protectsOwner(false,true,false),"external permission prompt stays local");
+        check(BootPolicy.protectsOwner(false,false,true),"rotation gap is protected");
         int[] expected={1,2,4,8,16,32,45,45,45};
         for(int i=0;i<expected.length;i++)check(BootPolicy.backoffSeconds(i)==expected[i],"bounded retry "+i);
         System.out.println(checks+" standby policy assertions passed");
