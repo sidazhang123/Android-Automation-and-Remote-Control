@@ -59,8 +59,12 @@ location ^~ /.well-known/acme-challenge/ {
 }
 
 # Native clients paired on the original HTTPS address keep using that origin.
-location ~ ^/api/device/(?:enroll|register|pairing|revoke|wake-check)$ {
+location ~ ^/api/device/(?:enroll|register|pairing|revoke|wake-check|automation/sync)$ {
     access_log off;
+    # 容纳一张压缩截图和本批事件。关闭请求落盘缓冲，Go 端逐接口执行更小的上限。
+    client_max_body_size 640k;
+    proxy_request_buffering off;
+    proxy_http_version 1.1;
     if ($scheme != https) { return 404; }
     if ($new_rc_device_authority != __PUBLIC_IP__) { return 421; }
     if ($request_method != POST) { return 405; }

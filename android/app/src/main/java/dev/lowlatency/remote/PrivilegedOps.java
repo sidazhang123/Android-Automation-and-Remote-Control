@@ -24,7 +24,7 @@ import java.util.concurrent.TimeUnit;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 
-/** Local, caller-checked Binder. There is no network listener or shell command dispatcher. */
+/** 仅允许本机主进程调用。全机共用一个镜像与一组物理触点，调用方按会话编号撤回各自的输入。 */
 public final class PrivilegedOps extends RootService {
     private final TouchInput touch = new TouchInput();
     private IBinder displayToken;
@@ -108,13 +108,18 @@ public final class PrivilegedOps extends RootService {
                 Binder.restoreCallingIdentity(calling);
             }
         }
-        @Override public boolean showWakeActivity() {
+        /** 唤醒时只允许启动本包唤醒窗口。 */
+        @Override public boolean showWakeActivity() { return showLocal(WakeActivity.class); }
+        /** 自动化演示只启动本包非导出的测试画面。 */
+        @Override public boolean showTestActivity() { return showLocal(TestActivity.class); }
+        /** 类名由本机固定调用点提供，超时或系统拒绝时返回 false。 */
+        private boolean showLocal(Class<?> activity) {
             verifyCaller();
             long calling = Binder.clearCallingIdentity();
             try {
                 Process p = new ProcessBuilder("/system/bin/am","start","--user",
                     Integer.toString(getApplicationInfo().uid / 100000),"-n",
-                    getPackageName()+"/"+WakeActivity.class.getName()).redirectErrorStream(true).start();
+                    getPackageName()+"/"+activity.getName()).redirectErrorStream(true).start();
                 try { return p.waitFor(3,TimeUnit.SECONDS) && p.exitValue()==0; }
                 finally { p.destroy(); }
             } catch (Exception ex) { return false; }
@@ -122,15 +127,16 @@ public final class PrivilegedOps extends RootService {
         }
         @Override public synchronized boolean mirror(Surface destination, int width, int height) {
             verifyCaller();
-            return configureMirror(destination,width,height,false);
+            return configureMirror(destination,width,height);
         }
-        private boolean configureMirror(Surface destination, int width, int height, boolean keepPrevious) {
+        /** 新表面准备成功后才替换镜像。画质或订阅者变化不会中断其他用户的触点。 */
+        private boolean configureMirror(Surface destination, int width, int height) {
             long calling = Binder.clearCallingIdentity();
             IBinder next = null;
             try {
                 if (destination == null || !destination.isValid() || width < 2 || height < 2 || width > 4096 || height > 4096) return false;
-                if (!keepPrevious) { touch.reset(); closeDisplay(); }
                 Point size = dimensions();
+                touch.geometry(size, display().getRotation());
                 int layer = (int)Display.class.getMethod("getLayerStack").invoke(display());
                 next = (IBinder)compositor("createDisplay", new Class<?>[]{String.class, boolean.class}, "Remote Control", false);
                 if (next == null) return false;
@@ -158,19 +164,21 @@ public final class PrivilegedOps extends RootService {
                 if (destination != null) destination.release();
                 return false;
             }
-            return configureMirror(destination, width, height, true);
+            return configureMirror(destination, width, height);
         }
         @Override public synchronized void stopMirror() {
             verifyCaller();
             long calling = Binder.clearCallingIdentity();
             try { closeDisplay(); } finally { Binder.restoreCallingIdentity(calling); }
         }
-        @Override public synchronized void resetInput() {
+        /** 只释放指定会话留下的触点。 */
+        @Override public synchronized void resetInput(int owner) {
             verifyCaller();
             long calling = Binder.clearCallingIdentity();
-            try { touch.reset(); } finally { Binder.restoreCallingIdentity(calling); }
+            try { touch.cancel(owner); } finally { Binder.restoreCallingIdentity(calling); }
         }
-        @Override public synchronized String perform(String json) {
+        /** owner 独立于浏览器提供的 JSON 传入，页面无法指定其他会话的触点。 */
+        @Override public String perform(int owner, String json) {
             verifyCaller();
             long calling = Binder.clearCallingIdentity();
             JSONObject response = new JSONObject();
@@ -179,7 +187,9 @@ public final class PrivilegedOps extends RootService {
                 JSONObject request = new JSONObject(json);
                 response.put("type","result").put("id",request.optString("id"));
                 switch (request.getString("type")) {
-                    case "touch": touch.update(request, dimensions()); break;
+                    case "touch":
+                        synchronized (this) { touch.update(owner, request, dimensions(), display().getRotation()); }
+                        break;
                     case "key": touch.key(request.getString("key")); break;
                     case "text":
                         if (!touch.text(request.getString("text")))

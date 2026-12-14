@@ -2,14 +2,12 @@ package dev.lowlatency.remote;
 
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Point;
 import android.hardware.display.DisplayManager;
 import android.media.projection.MediaProjection;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.Display;
-import android.view.Surface;
 import org.json.*;
 import org.webrtc.*;
 import java.nio.ByteBuffer;
@@ -18,7 +16,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** All WebRTC lifecycle changes are serialized by AgentService; native callbacks only enqueue work. */
+/** 远控会话持有独立编码、媒体和控制通道。Root 纹理由采集服务与自动化共享，系统录屏只作会话备用。 */
 final class RtcSession implements PeerConnection.Observer, DisplayManager.DisplayListener {
     private final AgentService service;
     private final String sid;
@@ -35,6 +33,7 @@ final class RtcSession implements PeerConnection.Observer, DisplayManager.Displa
     private final ArrayList<IceCandidate> early=new ArrayList<>();
     private final Map<String,DataChannel> channels=new HashMap<>();
     private final AtomicInteger queued=new AtomicInteger();
+    private RootDisplay display;
     private int width,height,generation,longEdge=800,bitrate=550000;
     private volatile int fps=15;
     private volatile boolean iceConnected;
@@ -56,23 +55,21 @@ final class RtcSession implements PeerConnection.Observer, DisplayManager.Displa
     private VideoSource source;
     private VideoTrack video;
     private RtpSender sender;
-    private volatile CaptureBuffer capture;
+    private ScreenCaptureService shared;
+    private volatile VideoReceiver capture;
+    private SurfaceTextureHelper projectionTexture;
     private ScreenCapturerAndroid projection;
     private FileTransfer files;
-    private static boolean initialized;
     private static boolean warmAttempted;
     private static volatile long warmMs=-1;
     RtcSession(AgentService s,String id,boolean directOnly,boolean relayDiagnosticsSupported,boolean gatedRelay){service=s;sid=id;this.directOnly=directOnly;this.relayDiagnosticsSupported=relayDiagnosticsSupported;this.gatedRelay=gatedRelay;device=new DeviceControl(s,()->!closed && s.canOperate());diagnostics=new IceDiagnostics(s);}
-    private static synchronized void init(Context c){
-        if(!initialized){PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(c).createInitializationOptions());initialized=true;}
-    }
     /** 每个进程最多预热一次 JNI 与编码能力清单；无采集、媒体线程工厂、Root 绑定或定时器。 */
     static synchronized void prewarm(Context context){
         if(warmAttempted)return;
         warmAttempted=true;
         long start=SystemClock.elapsedRealtime();
         try{
-            init(context);
+            ScreenCaptureService.initialize(context);
             boolean h264=RefreshEncoderFactory.prepareCapabilities();
             warmMs=SystemClock.elapsedRealtime()-start;
             android.util.Log.i("RemoteMedia","warm_ms="+warmMs+" h264_capability="+h264);
@@ -81,39 +78,32 @@ final class RtcSession implements PeerConnection.Observer, DisplayManager.Displa
         }
     }
     private final Map<Integer,SystemTlsTurn> tlsRelays=new HashMap<>();
-    private final class CaptureBuffer {
-        final SurfaceTextureHelper texture;
-        final Surface surface;
-        final Handler tailTimer;
-        final ScreenFrameClock clock;
+    /** 每次更换镜像后重新请求首个关键帧。时间戳和尾帧策略仅服务于远控。 */
+    private final class VideoReceiver implements ScreenCaptureService.Video {
+        final Handler tailTimer=new Handler(Looper.getMainLooper());
+        final ScreenFrameClock clock=new ScreenFrameClock(source.getCapturerObserver(),sourceChanges,SystemClock::uptimeMillis,
+            () -> capture==this ? tailDelayMs() : 0,tailTimer::postDelayed,() -> service.post(() -> {
+                if(capture==this && !closed && iceConnected && service.canOperate()) forceFrame();
+            }));
         volatile boolean receivedFrame;
-        CaptureBuffer(int width,int height) {
-            texture=SurfaceTextureHelper.create("RemoteCapture",egl.getEglBaseContext());
-            if(texture==null)throw new IllegalStateException("设备无法创建纹理采集");
-            texture.setTextureSize(width,height);
-            surface=new Surface(texture.getSurfaceTexture());
-            tailTimer=new Handler(texture.getHandler().getLooper());
-            clock=new ScreenFrameClock(source.getCapturerObserver(),sourceChanges,SystemClock::uptimeMillis,
-                () -> capture==this ? tailDelayMs() : 0,tailTimer::postDelayed,() -> service.post(() -> {
-                    if(capture==this && !closed && iceConnected && service.canOperate()) texture.forceFrame();
-                }));
+        private long origin;
+
+        /** 在采集线程同步借用帧，换表面后旧帧不会覆盖新表面。 */
+        @Override public void frame(VideoFrame frame,long sourceId) {
+            if (closed || frame.getTimestampNs()<=0) return;
+            if (origin!=sourceId || !receivedFrame) {
+                origin=sourceId;
+                encoders.requestKeyFrame();
+                receivedFrame=true;
+            }
+            clock.onFrameCaptured(frame);
         }
-        void listen() {
-            texture.startListening(frame -> {
-                if(frame.getTimestampNs()<=0)return;
-                if(!receivedFrame) {
-                    encoders.requestKeyFrame();
-                    receivedFrame=true;
-                }
-                clock.onFrameCaptured(frame);
-            });
-        }
-        void dispose() {
-            texture.stopListening();
-            tailTimer.removeCallbacksAndMessages(null);
-            surface.release();
-            texture.dispose();
-        }
+    }
+
+    /** 重送当前纹理，不改变真实帧计数。 */
+    private void forceFrame() {
+        if (usingRoot) shared.forceFrame();
+        else if (projectionTexture!=null) projectionTexture.forceFrame();
     }
     private PeerConnection.RTCConfiguration config(JSONArray input,boolean allowRelay)throws Exception{
         List<PeerConnection.IceServer> servers=new ArrayList<>();
@@ -149,7 +139,8 @@ final class RtcSession implements PeerConnection.Observer, DisplayManager.Displa
         configuredServers=initial.iceServers;
     }
     void open(JSONArray servers)throws Exception{
-        init(service);egl=EglBase.create();
+        shared=new ScreenCaptureService(service,true,()->!closed && service.canOperate());
+        egl=EglBase.create(shared.eglContext());
         PeerConnectionFactory.Options opts=new PeerConnectionFactory.Options();
         opts.disableNetworkMonitor=IceDiagnostics.hotspotOnly(service);
         diagnostics.policy(opts.disableNetworkMonitor);
@@ -162,14 +153,13 @@ final class RtcSession implements PeerConnection.Observer, DisplayManager.Displa
         }
         source=factory.createVideoSource(true);source.setIsScreencast(true);
         readSize(); int[] bounds=bounds();
-        capture=new CaptureBuffer(bounds[0],bounds[1]);
+        capture=new VideoReceiver();
         capture.clock.onCapturerStarted(true);
-        capture.listen();
         EventLog.Event rootFailure=EventLog.Event.ROOT_MIRROR_FAILED;
-        try{usingRoot=RootDisplay.start(service,capture.surface,bounds[0],bounds[1]);}
+        try{usingRoot=shared.open(capture,longEdge);}
         catch(Exception failure){usingRoot=false;rootFailure=RootBridge.failureEvent(failure);}
         if(!usingRoot){
-            capture.texture.stopListening();capture.clock.onCapturerStopped();
+            capture.clock.onCapturerStopped();
             EventLog.record(service,rootFailure);
             android.util.Log.i("RemoteCapture", rootFailure.name());
             Intent permit=AgentService.projection;
@@ -179,7 +169,9 @@ final class RtcSession implements PeerConnection.Observer, DisplayManager.Displa
                 throw new SessionEnd.Failure(reason);
             }
             projection=new ScreenCapturerAndroid(permit,new MediaProjection.Callback(){public void onStop(){if(!closed)service.post(()->service.failure(RtcSession.this,SessionEnd.CAPTURE_STOPPED));}});
-            projection.initialize(capture.texture,service,capture.clock);projection.startCapture(bounds[0],bounds[1],fps);
+            projectionTexture=SurfaceTextureHelper.create("RemoteProjection",egl.getEglBaseContext());
+            if(projectionTexture==null)throw new IllegalStateException("设备无法创建备用采集");
+            projection.initialize(projectionTexture,service,capture.clock);projection.startCapture(bounds[0],bounds[1],fps);
         }
         source.adaptOutputFormat(bounds[0],bounds[1],fps);
         video=factory.createVideoTrack("screen",source);
@@ -187,15 +179,18 @@ final class RtcSession implements PeerConnection.Observer, DisplayManager.Displa
         sender=pc.addTrack(video,Collections.singletonList("screen"));
         service.getSystemService(DisplayManager.class).registerDisplayListener(this,new Handler(Looper.getMainLooper()));
     }
+    /** 读取统一的物理坐标系和方向，改变代次后拒绝网页的旧触点。 */
     private void readSize(){
-        Display d=service.getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);Point p=new Point();d.getRealSize(p);width=p.x;height=p.y;generation++;
+        display=RootDisplay.read(service);
+        width=display.width;height=display.height;generation++;
     }
-    private int[] bounds(){double f=Math.min(1.0,(double)longEdge/Math.max(width,height));return new int[]{Math.max(2,((int)(width*f)/2)*2),Math.max(2,((int)(height*f)/2)*2)};}
+    /** 编码尺寸独立于自动化截图尺寸。 */
+    private int[] bounds(){return display.bounds(longEdge,true);}
+    /** 旋转时刷新共享镜像，普通画质调整不改变图检分辨率。 */
     private void resize(boolean geometry)throws Exception{
         int[] b=bounds();source.adaptOutputFormat(b[0],b[1],fps);
         if(usingRoot&&geometry){
-            capture.texture.setTextureSize(b[0],b[1]);
-            if(!RootDisplay.start(service,capture.surface,b[0],b[1])) throw new IllegalStateException("旋转后采集失败");
+            if(!shared.resize(longEdge,false))throw new IllegalStateException("镜像调整失败");
         }else if(projection!=null)projection.changeCaptureFormat(b[0],b[1],fps);
         applySender();
     }
@@ -229,30 +224,19 @@ final class RtcSession implements PeerConnection.Observer, DisplayManager.Displa
         inputWatch.clear();
         refreshVideo(true);
     }
+    /** 仅在所有使用者均无触点时更换镜像，失败继续使用原表面。 */
     private boolean rebuildMirror() {
-        IPrivilegedOps ops=RootBridge.connected();
-        if(ops==null)return false;
-        int[] size=bounds();
-        CaptureBuffer previous=capture;
-        CaptureBuffer next=new CaptureBuffer(size[0],size[1]);
-        previous.texture.stopListening();
+        boolean previous=capture.receivedFrame;
+        capture.receivedFrame=false;
         try {
-            next.listen();
-            if(!ops.refreshMirrorIfIdle(next.surface,size[0],size[1]))return false;
-            capture=next;
+            if(!shared.resize(longEdge,true)) {capture.receivedFrame=previous;return false;}
             mirrorRebuilds++;
             diagnostics.note("mirror_rebuilt");
-            previous.dispose();
             return true;
         } catch(android.os.RemoteException unavailable) {
+            capture.receivedFrame=previous;
             diagnostics.note("mirror_refresh_unavailable");
             return false;
-        } finally {
-            if(capture!=next) {
-                next.dispose();
-                previous.listen();
-                previous.texture.forceFrame();
-            }
         }
     }
     private void refreshVideo(boolean rebind) {
@@ -270,13 +254,13 @@ final class RtcSession implements PeerConnection.Observer, DisplayManager.Displa
         int sequence=++refreshSequence;
         long previousKeys=encoders.keyFrames.get();
         encoders.requestKeyFrame();
-        capture.texture.forceFrame();
+        forceFrame();
         for (int delay:new int[]{180,520,1050}) {
             refreshTimers.postDelayed(() -> service.post(() -> {
                 if (closed || refreshSequence!=sequence || !service.canOperate() ||
                     encoders.keyFrames.get()!=previousKeys) return;
                 if (delay>=520) encoders.requestKeyFrame();
-                capture.texture.forceFrame();
+                forceFrame();
             }),delay);
         }
     }
@@ -289,7 +273,19 @@ final class RtcSession implements PeerConnection.Observer, DisplayManager.Displa
         refreshVideo(false);
     }
     public void onDisplayAdded(int id){} public void onDisplayRemoved(int id){}
-    public void onDisplayChanged(int id){if(id!=Display.DEFAULT_DISPLAY)return;service.post(()->{if(closed)return;int w=width,h=height,previous=generation;readSize();if(w==width&&h==height){generation=previous;return;}try{device.release();resize(true);showDisplay();}catch(Exception e){service.failure(this,SessionEnd.CAPTURE_STOPPED);}});}
+    /** 180 度旋转也要清理旧坐标并通知网页。 */
+    public void onDisplayChanged(int id){
+        if(id!=Display.DEFAULT_DISPLAY)return;
+        service.post(()->{
+            if(closed)return;
+            try {
+                RootDisplay previous=display;
+                readSize();
+                if(previous.same(display)){generation--;return;}
+                device.release();resize(true);showDisplay();
+            } catch(Exception e){service.failure(this,SessionEnd.CAPTURE_STOPPED);}
+        });
+    }
     private abstract class Description implements SdpObserver {
         public void onCreateSuccess(SessionDescription s){} public void onSetSuccess(){}
         public void onCreateFailure(String m){service.post(()->service.failure(RtcSession.this,SessionEnd.SDP_FAILED));}
@@ -417,7 +413,7 @@ final class RtcSession implements PeerConnection.Observer, DisplayManager.Displa
                 resize(longEdge!=prev);sendControl(Json.of("type","result","id",id,"ok",true,"message","画质已设置"));
             }else{
                 long before=sourceChanges.get();
-                JSONObject result=device.command(msg,width,height,generation);
+                JSONObject result=device.command(msg,width,height,display.rotation,generation);
                 if(result!=null){
                     sendControl(result);
                     boolean discrete=type.equals("key")||type.equals("text")||type.equals("app")||
@@ -474,9 +470,11 @@ final class RtcSession implements PeerConnection.Observer, DisplayManager.Displa
         try{device.release();}catch(Exception ignored){}
         if(files!=null)files.close();
         for(DataChannel dc:channels.values()){dc.unregisterObserver();dc.close();dc.dispose();}channels.clear();
-        try{RootDisplay.stop(keepBinding);}catch(Exception ignored){}
+        if(shared!=null)shared.close(keepBinding);
+        else RootDisplay.stop(keepBinding);
         if(projection!=null){try{projection.stopCapture();}catch(Exception ignored){}projection.dispose();AgentService.projection=null;}
-        if(capture!=null)capture.dispose();
+        if(projectionTexture!=null)projectionTexture.dispose();
+        if(capture!=null)capture.tailTimer.removeCallbacksAndMessages(null);
         if(usingRoot&&source!=null)source.getCapturerObserver().onCapturerStopped();
         if(pc!=null){pc.close();pc.dispose();}if(video!=null)video.dispose();if(source!=null)source.dispose();
         if(factory!=null)factory.dispose();if(egl!=null)egl.release();

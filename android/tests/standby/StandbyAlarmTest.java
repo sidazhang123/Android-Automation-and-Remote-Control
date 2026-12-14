@@ -33,6 +33,7 @@ public final class StandbyAlarmTest {
         check(original==SystemClock.now+600_000 && AlarmManager.registers==1,"schedule next check before enter");
         deliver(device.lastBroadcast);
         check(Enrollment.calls==1 && Enrollment.last.equals("enter") && Enrollment.revision==1,"send one enter");
+        check(AgentService.flushes==1,"standby entry flushes within broadcast");
         check(AgentService.wakes==0 && AlarmManager.registers==1,"enter without a request stays asleep");
 
         SystemClock.now+=5000;
@@ -50,6 +51,7 @@ public final class StandbyAlarmTest {
         check(Enrollment.calls==3 && Enrollment.last.equals("check"),"offline tick only attempts one HTTP");
         check(AlarmManager.due==original+600_000 && AgentService.wakes==0,"offline tick rearms system alarm");
         deliver(oldAlarm);
+        check(AgentService.flushes==3,"regular check retries within wake lock");
         check(Enrollment.calls==3,"duplicate alarm cannot consume a new slot");
         Enrollment.offline=false;Enrollment.pending=true;
         SystemClock.now=AlarmManager.due;
@@ -63,12 +65,28 @@ public final class StandbyAlarmTest {
         deliver(delayedEnter);
         check(Enrollment.calls==4,"old enter is discarded after explicit stop");
         deliver(stop);
+        check(AgentService.flushes==4,"stop flushes cancellation records");
         check(Enrollment.calls==5 && Enrollment.last.equals("stop") && AgentService.wakes==1,"stop ignores pending");
         check(StandbyAlarm.ticket(device)==0 && AlarmManager.alarm==null,"no alarm after stop");
         ServicePreferences.runtime(device,true);
         long online=ServicePreferences.nextStandbyRevision(device);
         deliver(stop);
+        check(AgentService.flushes==4,"stale stop does not flush");
         check(Enrollment.calls==5 && online>Enrollment.revision,"delayed stop cannot replace newer WSS intent");
+        // 自动化任务独立于普通远控唤醒。网络失败时本机计划仍到期。
+        StandbyAlarm.enter(device);
+        Enrollment.offline=true;Enrollment.pending=false;AgentService.ready=true;
+        SystemClock.now=AlarmManager.due;
+        deliver(AlarmManager.alarm.intent);
+        check(AgentService.automations==1&&AgentService.wakes==1,"offline local schedule");
+        Enrollment.offline=false;Enrollment.automation=true;AgentService.ready=false;
+        SystemClock.now=AlarmManager.due;
+        deliver(AlarmManager.alarm.intent);
+        check(AgentService.automations==2&&AgentService.wakes==1,"standby automation request without grace");
+        Enrollment.pending=true;
+        SystemClock.now=AlarmManager.due;
+        deliver(AlarmManager.alarm.intent);
+        check(AgentService.automations==2&&AgentService.wakes==2,"one foreground wake for simultaneous requests");
         System.out.println(checks+" standby receiver assertions passed");
     }
 }

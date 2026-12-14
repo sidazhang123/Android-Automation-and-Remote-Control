@@ -1,0 +1,930 @@
+{
+  "normal": {
+    "trials": 3,
+    "frames": 216,
+    "row_observations": 2304,
+    "stale": 24,
+    "open_ms": [
+      1005.34,
+      1225.292,
+      1122.242
+    ],
+    "first_ms": [
+      99.489,
+      71.927,
+      46.806
+    ],
+    "capture": {
+      "n": 213,
+      "p50_ms": 13.917,
+      "p95_ms": 45.104,
+      "max_ms": 48.112
+    },
+    "fresh": {
+      "n": 213,
+      "p50_ms": 38.228,
+      "p95_ms": 82.726,
+      "max_ms": 149.704
+    },
+    "same": {
+      "tp": 288,
+      "tn": 288,
+      "fp": 0,
+      "fn": 0,
+      "n": 576,
+      "accuracy": 1.0,
+      "bad_position": 0,
+      "p50_ms": 3.653,
+      "p95_ms": 9.403,
+      "max_ms": 24.395
+    },
+    "move": {
+      "tp": 282,
+      "tn": 288,
+      "fp": 0,
+      "fn": 6,
+      "n": 576,
+      "accuracy": 0.98958,
+      "bad_position": 0,
+      "p50_ms": 3.756,
+      "p95_ms": 8.576,
+      "max_ms": 11.093
+    },
+    "tint": {
+      "tp": 282,
+      "tn": 288,
+      "fp": 0,
+      "fn": 6,
+      "n": 576,
+      "accuracy": 0.98958,
+      "bad_position": 0,
+      "p50_ms": 3.534,
+      "p95_ms": 4.013,
+      "max_ms": 8.173
+    },
+    "size": {
+      "tp": 0,
+      "tn": 288,
+      "fp": 0,
+      "fn": 288,
+      "n": 576,
+      "accuracy": 0.5,
+      "bad_position": 0,
+      "p50_ms": 2.862,
+      "p95_ms": 3.196,
+      "max_ms": 3.714
+    },
+    "exact_tint": {
+      "tp": 0,
+      "tn": 288,
+      "fp": 0,
+      "fn": 288,
+      "n": 576,
+      "accuracy": 0.5
+    },
+    "full": {
+      "tp": 288,
+      "tn": 288,
+      "fp": 0,
+      "fn": 0,
+      "n": 576,
+      "accuracy": 1.0,
+      "bad_position": 0,
+      "p50_ms": 32.986,
+      "p95_ms": 65.328,
+      "max_ms": 92.876
+    },
+    "diff1": {
+      "tp": 288,
+      "tn": 288,
+      "fp": 0,
+      "fn": 0,
+      "n": 576,
+      "accuracy": 1.0,
+      "p50_ms": 2.746,
+      "p95_ms": 3.365,
+      "max_ms": 7.182
+    },
+    "diff10": {
+      "tp": 240,
+      "tn": 288,
+      "fp": 0,
+      "fn": 48,
+      "n": 576,
+      "accuracy": 0.91667,
+      "p50_ms": 2.612,
+      "p95_ms": 3.135,
+      "max_ms": 8.125
+    },
+    "diff100": {
+      "tp": 48,
+      "tn": 288,
+      "fp": 0,
+      "fn": 240,
+      "n": 576,
+      "accuracy": 0.58333,
+      "p50_ms": 2.664,
+      "p95_ms": 3.208,
+      "max_ms": 8.627
+    },
+    "jpeg12": {
+      "tp": 0,
+      "tn": 288,
+      "fp": 0,
+      "fn": 288,
+      "n": 576,
+      "accuracy": 0.5,
+      "bad_position": 0,
+      "p50_ms": 2.284,
+      "p95_ms": 3.921,
+      "max_ms": 6.698
+    },
+    "jpeg48": {
+      "tp": 264,
+      "tn": 288,
+      "fp": 0,
+      "fn": 24,
+      "n": 576,
+      "accuracy": 0.95833,
+      "bad_position": 0,
+      "p50_ms": 42.008,
+      "p95_ms": 86.522,
+      "max_ms": 220.134
+    },
+    "jpeg96": {
+      "tp": 288,
+      "tn": 288,
+      "fp": 0,
+      "fn": 0,
+      "n": 576,
+      "accuracy": 1.0,
+      "bad_position": 0,
+      "p50_ms": 46.555,
+      "p95_ms": 100.413,
+      "max_ms": 257.737
+    },
+    "findUs_same": {
+      "n": 288,
+      "p50_ms": 3.775,
+      "p95_ms": 10.587,
+      "max_ms": 24.395
+    },
+    "findUs_edit": {
+      "n": 288,
+      "p50_ms": 3.248,
+      "p95_ms": 7.362,
+      "max_ms": 8.82
+    },
+    "fullUs_same": {
+      "n": 288,
+      "p50_ms": 30.315,
+      "p95_ms": 64.871,
+      "max_ms": 80.511
+    },
+    "fullUs_edit": {
+      "n": 288,
+      "p50_ms": 33.781,
+      "p95_ms": 73.881,
+      "max_ms": 92.876
+    },
+    "misses": [
+      [
+        0,
+        10,
+        "move"
+      ],
+      [
+        0,
+        10,
+        "tint"
+      ],
+      [
+        0,
+        11,
+        "move"
+      ],
+      [
+        0,
+        11,
+        "tint"
+      ]
+    ],
+    "groups": {
+      "decimal": {
+        "find": {
+          "tp": 24,
+          "tn": 24,
+          "fp": 0,
+          "fn": 0,
+          "n": 48,
+          "accuracy": 1.0,
+          "bad_position": 0,
+          "p50_ms": 3.619,
+          "p95_ms": 4.09,
+          "max_ms": 9.421
+        },
+        "pixels": [
+          25,
+          25
+        ],
+        "changed": [
+          24,
+          0,
+          0
+        ]
+      },
+      "dense": {
+        "find": {
+          "tp": 24,
+          "tn": 24,
+          "fp": 0,
+          "fn": 0,
+          "n": 48,
+          "accuracy": 1.0,
+          "bad_position": 0,
+          "p50_ms": 3.62,
+          "p95_ms": 3.991,
+          "max_ms": 4.276
+        },
+        "pixels": [
+          133,
+          3376
+        ],
+        "changed": [
+          24,
+          24,
+          15
+        ]
+      },
+      "digits": {
+        "find": {
+          "tp": 24,
+          "tn": 24,
+          "fp": 0,
+          "fn": 0,
+          "n": 48,
+          "accuracy": 1.0,
+          "bad_position": 0,
+          "p50_ms": 3.679,
+          "p95_ms": 4.821,
+          "max_ms": 9.403
+        },
+        "pixels": [
+          353,
+          473
+        ],
+        "changed": [
+          24,
+          24,
+          0
+        ]
+      },
+      "dot": {
+        "find": {
+          "tp": 24,
+          "tn": 24,
+          "fp": 0,
+          "fn": 0,
+          "n": 48,
+          "accuracy": 1.0,
+          "bad_position": 0,
+          "p50_ms": 3.529,
+          "p95_ms": 4.299,
+          "max_ms": 9.308
+        },
+        "pixels": [
+          9,
+          9
+        ],
+        "changed": [
+          24,
+          0,
+          0
+        ]
+      },
+      "han": {
+        "find": {
+          "tp": 48,
+          "tn": 48,
+          "fp": 0,
+          "fn": 0,
+          "n": 96,
+          "accuracy": 1.0,
+          "bad_position": 0,
+          "p50_ms": 3.841,
+          "p95_ms": 10.771,
+          "max_ms": 24.395
+        },
+        "pixels": [
+          176,
+          763
+        ],
+        "changed": [
+          48,
+          48,
+          0
+        ]
+      },
+      "icon": {
+        "find": {
+          "tp": 24,
+          "tn": 24,
+          "fp": 0,
+          "fn": 0,
+          "n": 48,
+          "accuracy": 1.0,
+          "bad_position": 0,
+          "p50_ms": 3.641,
+          "p95_ms": 4.133,
+          "max_ms": 9.504
+        },
+        "pixels": [
+          156,
+          156
+        ],
+        "changed": [
+          24,
+          24,
+          0
+        ]
+      },
+      "latin": {
+        "find": {
+          "tp": 24,
+          "tn": 24,
+          "fp": 0,
+          "fn": 0,
+          "n": 48,
+          "accuracy": 1.0,
+          "bad_position": 0,
+          "p50_ms": 3.639,
+          "p95_ms": 3.957,
+          "max_ms": 7.679
+        },
+        "pixels": [
+          184,
+          184
+        ],
+        "changed": [
+          24,
+          24,
+          0
+        ]
+      },
+      "mixed": {
+        "find": {
+          "tp": 24,
+          "tn": 24,
+          "fp": 0,
+          "fn": 0,
+          "n": 48,
+          "accuracy": 1.0,
+          "bad_position": 0,
+          "p50_ms": 3.645,
+          "p95_ms": 7.733,
+          "max_ms": 9.715
+        },
+        "pixels": [
+          158,
+          159
+        ],
+        "changed": [
+          24,
+          24,
+          0
+        ]
+      },
+      "punctuation": {
+        "find": {
+          "tp": 24,
+          "tn": 24,
+          "fp": 0,
+          "fn": 0,
+          "n": 48,
+          "accuracy": 1.0,
+          "bad_position": 0,
+          "p50_ms": 3.624,
+          "p95_ms": 4.316,
+          "max_ms": 8.434
+        },
+        "pixels": [
+          123,
+          126
+        ],
+        "changed": [
+          24,
+          24,
+          0
+        ]
+      },
+      "small": {
+        "find": {
+          "tp": 24,
+          "tn": 24,
+          "fp": 0,
+          "fn": 0,
+          "n": 48,
+          "accuracy": 1.0,
+          "bad_position": 0,
+          "p50_ms": 3.604,
+          "p95_ms": 3.979,
+          "max_ms": 9.552
+        },
+        "pixels": [
+          116,
+          1527
+        ],
+        "changed": [
+          24,
+          24,
+          18
+        ]
+      },
+      "table": {
+        "find": {
+          "tp": 24,
+          "tn": 24,
+          "fp": 0,
+          "fn": 0,
+          "n": 48,
+          "accuracy": 1.0,
+          "bad_position": 0,
+          "p50_ms": 3.542,
+          "p95_ms": 3.936,
+          "max_ms": 9.409
+        },
+        "pixels": [
+          162,
+          2171
+        ],
+        "changed": [
+          24,
+          24,
+          15
+        ]
+      }
+    }
+  },
+  "stable": {
+    "trials": 3,
+    "frames": 216,
+    "row_observations": 2304,
+    "stale": 29,
+    "open_ms": [
+      819.156,
+      935.37,
+      925.465
+    ],
+    "first_ms": [
+      84.204,
+      46.968,
+      40.643
+    ],
+    "capture": {
+      "n": 213,
+      "p50_ms": 13.817,
+      "p95_ms": 44.435,
+      "max_ms": 47.711
+    },
+    "fresh": {
+      "n": 213,
+      "p50_ms": 38.246,
+      "p95_ms": 94.038,
+      "max_ms": 146.926
+    },
+    "same": {
+      "tp": 288,
+      "tn": 288,
+      "fp": 0,
+      "fn": 0,
+      "n": 576,
+      "accuracy": 1.0,
+      "bad_position": 0,
+      "p50_ms": 3.599,
+      "p95_ms": 8.465,
+      "max_ms": 11.038
+    },
+    "move": {
+      "tp": 288,
+      "tn": 288,
+      "fp": 0,
+      "fn": 0,
+      "n": 576,
+      "accuracy": 1.0,
+      "bad_position": 0,
+      "p50_ms": 3.827,
+      "p95_ms": 9.587,
+      "max_ms": 11.225
+    },
+    "tint": {
+      "tp": 288,
+      "tn": 288,
+      "fp": 0,
+      "fn": 0,
+      "n": 576,
+      "accuracy": 1.0,
+      "bad_position": 0,
+      "p50_ms": 3.473,
+      "p95_ms": 3.844,
+      "max_ms": 9.322
+    },
+    "size": {
+      "tp": 0,
+      "tn": 288,
+      "fp": 0,
+      "fn": 288,
+      "n": 576,
+      "accuracy": 0.5,
+      "bad_position": 0,
+      "p50_ms": 2.81,
+      "p95_ms": 3.085,
+      "max_ms": 3.584
+    },
+    "exact_tint": {
+      "tp": 0,
+      "tn": 288,
+      "fp": 0,
+      "fn": 288,
+      "n": 576,
+      "accuracy": 0.5
+    },
+    "full": {
+      "tp": 288,
+      "tn": 288,
+      "fp": 0,
+      "fn": 0,
+      "n": 576,
+      "accuracy": 1.0,
+      "bad_position": 0,
+      "p50_ms": 32.878,
+      "p95_ms": 57.165,
+      "max_ms": 96.731
+    },
+    "diff1": {
+      "tp": 288,
+      "tn": 288,
+      "fp": 0,
+      "fn": 0,
+      "n": 576,
+      "accuracy": 1.0,
+      "p50_ms": 2.692,
+      "p95_ms": 4.405,
+      "max_ms": 7.539
+    },
+    "diff10": {
+      "tp": 240,
+      "tn": 288,
+      "fp": 0,
+      "fn": 48,
+      "n": 576,
+      "accuracy": 0.91667,
+      "p50_ms": 2.6,
+      "p95_ms": 3.748,
+      "max_ms": 7.441
+    },
+    "diff100": {
+      "tp": 48,
+      "tn": 288,
+      "fp": 0,
+      "fn": 240,
+      "n": 576,
+      "accuracy": 0.58333,
+      "p50_ms": 2.622,
+      "p95_ms": 4.304,
+      "max_ms": 7.347
+    },
+    "jpeg12": {
+      "tp": 0,
+      "tn": 288,
+      "fp": 0,
+      "fn": 288,
+      "n": 576,
+      "accuracy": 0.5,
+      "bad_position": 0,
+      "p50_ms": 2.235,
+      "p95_ms": 4.008,
+      "max_ms": 9.333
+    },
+    "jpeg48": {
+      "tp": 264,
+      "tn": 288,
+      "fp": 0,
+      "fn": 24,
+      "n": 576,
+      "accuracy": 0.95833,
+      "bad_position": 0,
+      "p50_ms": 42.053,
+      "p95_ms": 85.908,
+      "max_ms": 222.809
+    },
+    "jpeg96": {
+      "tp": 288,
+      "tn": 288,
+      "fp": 0,
+      "fn": 0,
+      "n": 576,
+      "accuracy": 1.0,
+      "bad_position": 0,
+      "p50_ms": 47.283,
+      "p95_ms": 99.613,
+      "max_ms": 258.214
+    },
+    "wait": {
+      "n": 24,
+      "p50_ms": 34.056,
+      "p95_ms": 37.148,
+      "max_ms": 41.175
+    },
+    "focus": {
+      "tp": 48,
+      "tn": 48,
+      "fp": 0,
+      "fn": 0,
+      "n": 96,
+      "accuracy": 1.0,
+      "p50_ms": 0.22,
+      "p95_ms": 0.447,
+      "max_ms": 0.73
+    },
+    "findUs_same": {
+      "n": 288,
+      "p50_ms": 3.707,
+      "p95_ms": 10.447,
+      "max_ms": 11.038
+    },
+    "findUs_edit": {
+      "n": 288,
+      "p50_ms": 3.157,
+      "p95_ms": 5.231,
+      "max_ms": 8.647
+    },
+    "fullUs_same": {
+      "n": 288,
+      "p50_ms": 30.193,
+      "p95_ms": 57.165,
+      "max_ms": 73.542
+    },
+    "fullUs_edit": {
+      "n": 288,
+      "p50_ms": 33.384,
+      "p95_ms": 56.735,
+      "max_ms": 96.731
+    },
+    "misses": [],
+    "groups": {
+      "decimal": {
+        "find": {
+          "tp": 24,
+          "tn": 24,
+          "fp": 0,
+          "fn": 0,
+          "n": 48,
+          "accuracy": 1.0,
+          "bad_position": 0,
+          "p50_ms": 3.594,
+          "p95_ms": 8.345,
+          "max_ms": 9.795
+        },
+        "pixels": [
+          25,
+          25
+        ],
+        "changed": [
+          24,
+          0,
+          0
+        ]
+      },
+      "dense": {
+        "find": {
+          "tp": 24,
+          "tn": 24,
+          "fp": 0,
+          "fn": 0,
+          "n": 48,
+          "accuracy": 1.0,
+          "bad_position": 0,
+          "p50_ms": 3.555,
+          "p95_ms": 4.233,
+          "max_ms": 8.675
+        },
+        "pixels": [
+          133,
+          3376
+        ],
+        "changed": [
+          24,
+          24,
+          15
+        ]
+      },
+      "digits": {
+        "find": {
+          "tp": 24,
+          "tn": 24,
+          "fp": 0,
+          "fn": 0,
+          "n": 48,
+          "accuracy": 1.0,
+          "bad_position": 0,
+          "p50_ms": 3.618,
+          "p95_ms": 8.253,
+          "max_ms": 9.962
+        },
+        "pixels": [
+          353,
+          473
+        ],
+        "changed": [
+          24,
+          24,
+          0
+        ]
+      },
+      "dot": {
+        "find": {
+          "tp": 24,
+          "tn": 24,
+          "fp": 0,
+          "fn": 0,
+          "n": 48,
+          "accuracy": 1.0,
+          "bad_position": 0,
+          "p50_ms": 3.488,
+          "p95_ms": 3.923,
+          "max_ms": 8.095
+        },
+        "pixels": [
+          9,
+          9
+        ],
+        "changed": [
+          24,
+          0,
+          0
+        ]
+      },
+      "han": {
+        "find": {
+          "tp": 48,
+          "tn": 48,
+          "fp": 0,
+          "fn": 0,
+          "n": 96,
+          "accuracy": 1.0,
+          "bad_position": 0,
+          "p50_ms": 3.739,
+          "p95_ms": 10.633,
+          "max_ms": 11.038
+        },
+        "pixels": [
+          176,
+          763
+        ],
+        "changed": [
+          48,
+          48,
+          0
+        ]
+      },
+      "icon": {
+        "find": {
+          "tp": 24,
+          "tn": 24,
+          "fp": 0,
+          "fn": 0,
+          "n": 48,
+          "accuracy": 1.0,
+          "bad_position": 0,
+          "p50_ms": 3.438,
+          "p95_ms": 4.12,
+          "max_ms": 8.025
+        },
+        "pixels": [
+          156,
+          156
+        ],
+        "changed": [
+          24,
+          24,
+          0
+        ]
+      },
+      "latin": {
+        "find": {
+          "tp": 24,
+          "tn": 24,
+          "fp": 0,
+          "fn": 0,
+          "n": 48,
+          "accuracy": 1.0,
+          "bad_position": 0,
+          "p50_ms": 3.468,
+          "p95_ms": 3.875,
+          "max_ms": 8.465
+        },
+        "pixels": [
+          184,
+          184
+        ],
+        "changed": [
+          24,
+          24,
+          0
+        ]
+      },
+      "mixed": {
+        "find": {
+          "tp": 24,
+          "tn": 24,
+          "fp": 0,
+          "fn": 0,
+          "n": 48,
+          "accuracy": 1.0,
+          "bad_position": 0,
+          "p50_ms": 3.474,
+          "p95_ms": 3.919,
+          "max_ms": 7.098
+        },
+        "pixels": [
+          158,
+          159
+        ],
+        "changed": [
+          24,
+          24,
+          0
+        ]
+      },
+      "punctuation": {
+        "find": {
+          "tp": 24,
+          "tn": 24,
+          "fp": 0,
+          "fn": 0,
+          "n": 48,
+          "accuracy": 1.0,
+          "bad_position": 0,
+          "p50_ms": 3.636,
+          "p95_ms": 4.428,
+          "max_ms": 7.077
+        },
+        "pixels": [
+          123,
+          126
+        ],
+        "changed": [
+          24,
+          24,
+          0
+        ]
+      },
+      "small": {
+        "find": {
+          "tp": 24,
+          "tn": 24,
+          "fp": 0,
+          "fn": 0,
+          "n": 48,
+          "accuracy": 1.0,
+          "bad_position": 0,
+          "p50_ms": 3.47,
+          "p95_ms": 4.075,
+          "max_ms": 7.196
+        },
+        "pixels": [
+          116,
+          1527
+        ],
+        "changed": [
+          24,
+          24,
+          18
+        ]
+      },
+      "table": {
+        "find": {
+          "tp": 24,
+          "tn": 24,
+          "fp": 0,
+          "fn": 0,
+          "n": 48,
+          "accuracy": 1.0,
+          "bad_position": 0,
+          "p50_ms": 3.58,
+          "p95_ms": 4.264,
+          "max_ms": 8.068
+        },
+        "pixels": [
+          162,
+          2171
+        ],
+        "changed": [
+          24,
+          24,
+          15
+        ]
+      }
+    }
+  }
+}

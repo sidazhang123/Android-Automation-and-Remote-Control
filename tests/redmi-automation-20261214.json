@@ -1,0 +1,1080 @@
+{
+  "bootBaseMs": 32836,
+  "bootSeconds": {
+    "boot": 393
+  },
+  "phone": [
+    {
+      "at": 1797220321631,
+      "module": "frame-check",
+      "source": "phone",
+      "state": "queued",
+      "dueElapsedMs": 11244679
+    },
+    {
+      "at": 1797220321666,
+      "module": "frame-check",
+      "source": "phone",
+      "state": "running",
+      "dueElapsedMs": 11244679
+    },
+    {
+      "at": 1797220322718,
+      "module": "frame-check",
+      "source": "phone",
+      "state": "success",
+      "dueElapsedMs": 11244679
+    },
+    {
+      "at": 1797220338242,
+      "module": "interaction-demo",
+      "source": "phone",
+      "state": "queued",
+      "dueElapsedMs": 11261290
+    },
+    {
+      "at": 1797220338273,
+      "module": "interaction-demo",
+      "source": "phone",
+      "state": "running",
+      "dueElapsedMs": 11261290
+    },
+    {
+      "at": 1797220343550,
+      "module": "interaction-demo",
+      "source": "phone",
+      "state": "success",
+      "dueElapsedMs": 11261290
+    },
+    {
+      "at": 1797220635566,
+      "module": "frame-check",
+      "source": "boot",
+      "state": "queued",
+      "dueElapsedMs": 425836
+    },
+    {
+      "at": 1797221028588,
+      "module": "frame-check",
+      "source": "boot",
+      "state": "running",
+      "dueElapsedMs": 425836
+    },
+    {
+      "at": 1797221029542,
+      "module": "frame-check",
+      "source": "boot",
+      "state": "success",
+      "dueElapsedMs": 425836
+    },
+    {
+      "at": 1797221029542,
+      "module": "lab-follow",
+      "source": "after",
+      "state": "queued",
+      "dueElapsedMs": 426813
+    },
+    {
+      "at": 1797221029575,
+      "module": "lab-follow",
+      "source": "after",
+      "state": "running",
+      "dueElapsedMs": 426813
+    },
+    {
+      "at": 1797221034977,
+      "module": "lab-follow",
+      "source": "after",
+      "state": "success",
+      "dueElapsedMs": 426813
+    },
+    {
+      "at": 1797221520963,
+      "module": "frame-check",
+      "source": "web",
+      "state": "queued",
+      "dueElapsedMs": 486927
+    },
+    {
+      "at": 1797221520988,
+      "module": "frame-check",
+      "source": "web",
+      "state": "running",
+      "dueElapsedMs": 486927
+    },
+    {
+      "at": 1797221522176,
+      "module": "frame-check",
+      "source": "web",
+      "state": "success",
+      "dueElapsedMs": 486927
+    },
+    {
+      "at": 1797221697803,
+      "module": "lab-follow",
+      "source": "web",
+      "state": "queued",
+      "dueElapsedMs": 1095073
+    },
+    {
+      "at": 1797221697827,
+      "module": "lab-follow",
+      "source": "web",
+      "state": "running",
+      "dueElapsedMs": 1095073
+    },
+    {
+      "at": 1797221699326,
+      "module": "lab-follow",
+      "source": "web",
+      "state": "cancelled",
+      "dueElapsedMs": 1095073
+    },
+    {
+      "at": 1797221760002,
+      "module": "frame-check",
+      "source": "daily",
+      "state": "queued",
+      "dueElapsedMs": 1157271
+    },
+    {
+      "at": 1797221760035,
+      "module": "frame-check",
+      "source": "daily",
+      "state": "running",
+      "dueElapsedMs": 1157271
+    },
+    {
+      "at": 1797221760899,
+      "module": "frame-check",
+      "source": "daily",
+      "state": "success",
+      "dueElapsedMs": 1157271
+    },
+    {
+      "at": 1797221760899,
+      "module": "lab-follow",
+      "source": "after",
+      "state": "queued",
+      "dueElapsedMs": 1218169
+    },
+    {
+      "at": 1797221820909,
+      "module": "lab-follow",
+      "source": "after",
+      "state": "running",
+      "dueElapsedMs": 1218169
+    },
+    {
+      "at": 1797221825868,
+      "module": "lab-follow",
+      "source": "after",
+      "state": "success",
+      "dueElapsedMs": 1218169
+    }
+  ],
+  "commands": [
+    [
+      "start",
+      "frame-check",
+      1797221063543,
+      0,
+      1
+    ],
+    [
+      "cancel",
+      "",
+      1797221063579,
+      0,
+      1
+    ],
+    [
+      "start",
+      "frame-check",
+      1797221089582,
+      0,
+      1
+    ],
+    [
+      "cancel",
+      "",
+      1797221089622,
+      0,
+      1
+    ],
+    [
+      "start",
+      "frame-check",
+      1797221089657,
+      1,
+      1
+    ],
+    [
+      "start",
+      "lab-follow",
+      1797221698431,
+      1,
+      1
+    ],
+    [
+      "stop",
+      "lab-follow",
+      1797221699864,
+      1,
+      1
+    ]
+  ],
+  "events": [
+    [
+      1,
+      "frame-check",
+      "phone",
+      "queued",
+      1797220321639,
+      -1
+    ],
+    [
+      2,
+      "frame-check",
+      "phone",
+      "running",
+      1797220321674,
+      0
+    ],
+    [
+      3,
+      "frame-check",
+      "phone",
+      "running",
+      1797220322682,
+      100
+    ],
+    [
+      4,
+      "frame-check",
+      "phone",
+      "success",
+      1797220322723,
+      100
+    ],
+    [
+      5,
+      "interaction-demo",
+      "phone",
+      "queued",
+      1797220338259,
+      -1
+    ],
+    [
+      6,
+      "interaction-demo",
+      "phone",
+      "running",
+      1797220338285,
+      0
+    ],
+    [
+      7,
+      "interaction-demo",
+      "phone",
+      "running",
+      1797220339272,
+      5
+    ],
+    [
+      8,
+      "interaction-demo",
+      "phone",
+      "running",
+      1797220340483,
+      30
+    ],
+    [
+      9,
+      "interaction-demo",
+      "phone",
+      "running",
+      1797220342552,
+      75
+    ],
+    [
+      10,
+      "interaction-demo",
+      "phone",
+      "running",
+      1797220343521,
+      -1
+    ],
+    [
+      11,
+      "interaction-demo",
+      "phone",
+      "success",
+      1797220343555,
+      100
+    ],
+    [
+      12,
+      "frame-check",
+      "boot",
+      "queued",
+      1797220635631,
+      -1
+    ],
+    [
+      13,
+      "frame-check",
+      "boot",
+      "running",
+      1797221028609,
+      0
+    ],
+    [
+      14,
+      "frame-check",
+      "boot",
+      "running",
+      1797221029392,
+      100
+    ],
+    [
+      15,
+      "frame-check",
+      "boot",
+      "success",
+      1797221029559,
+      100
+    ],
+    [
+      16,
+      "lab-follow",
+      "after",
+      "queued",
+      1797221029563,
+      -1
+    ],
+    [
+      17,
+      "lab-follow",
+      "after",
+      "running",
+      1797221029581,
+      0
+    ],
+    [
+      18,
+      "lab-follow",
+      "after",
+      "running",
+      1797221030564,
+      50
+    ],
+    [
+      19,
+      "lab-follow",
+      "after",
+      "success",
+      1797221034991,
+      100
+    ],
+    [
+      20,
+      "frame-check",
+      "web",
+      "queued",
+      1797221520970,
+      -1
+    ],
+    [
+      21,
+      "frame-check",
+      "web",
+      "running",
+      1797221520994,
+      0
+    ],
+    [
+      22,
+      "frame-check",
+      "web",
+      "running",
+      1797221521853,
+      100
+    ],
+    [
+      23,
+      "frame-check",
+      "web",
+      "success",
+      1797221522195,
+      100
+    ],
+    [
+      24,
+      "lab-follow",
+      "web",
+      "queued",
+      1797221697813,
+      -1
+    ],
+    [
+      25,
+      "lab-follow",
+      "web",
+      "running",
+      1797221697841,
+      0
+    ],
+    [
+      26,
+      "lab-follow",
+      "web",
+      "running",
+      1797221697969,
+      50
+    ],
+    [
+      27,
+      "lab-follow",
+      "web",
+      "cancelled",
+      1797221699344,
+      -1
+    ],
+    [
+      28,
+      "frame-check",
+      "daily",
+      "queued",
+      1797221760023,
+      -1
+    ],
+    [
+      29,
+      "frame-check",
+      "daily",
+      "running",
+      1797221760049,
+      0
+    ],
+    [
+      30,
+      "frame-check",
+      "daily",
+      "running",
+      1797221760718,
+      100
+    ],
+    [
+      31,
+      "frame-check",
+      "daily",
+      "success",
+      1797221760907,
+      100
+    ],
+    [
+      32,
+      "lab-follow",
+      "after",
+      "queued",
+      1797221760909,
+      -1
+    ],
+    [
+      33,
+      "lab-follow",
+      "after",
+      "running",
+      1797221820928,
+      0
+    ],
+    [
+      34,
+      "lab-follow",
+      "after",
+      "running",
+      1797221821585,
+      50
+    ],
+    [
+      35,
+      "lab-follow",
+      "after",
+      "success",
+      1797221825880,
+      100
+    ]
+  ],
+  "images": [
+    1,
+    7299
+  ],
+  "window": [
+    [
+      1797220714868,
+      "connectable"
+    ],
+    [
+      1797220719883,
+      "connectable"
+    ],
+    [
+      1797220724889,
+      "connectable"
+    ],
+    [
+      1797220729907,
+      "connectable"
+    ],
+    [
+      1797220734921,
+      "connectable"
+    ],
+    [
+      1797220739937,
+      "connectable"
+    ],
+    [
+      1797220744951,
+      "connectable"
+    ],
+    [
+      1797220749965,
+      "connectable"
+    ],
+    [
+      1797220754988,
+      "connectable"
+    ],
+    [
+      1797220760015,
+      "connectable"
+    ],
+    [
+      1797220765023,
+      "connectable"
+    ],
+    [
+      1797220770032,
+      "connectable"
+    ],
+    [
+      1797220775047,
+      "connectable"
+    ],
+    [
+      1797220780059,
+      "connectable"
+    ],
+    [
+      1797220785083,
+      "connectable"
+    ],
+    [
+      1797220790089,
+      "connectable"
+    ],
+    [
+      1797220795104,
+      "connectable"
+    ],
+    [
+      1797220800119,
+      "connectable"
+    ],
+    [
+      1797220805127,
+      "connectable"
+    ],
+    [
+      1797220810147,
+      "connectable"
+    ],
+    [
+      1797220815157,
+      "connectable"
+    ],
+    [
+      1797220820167,
+      "connectable"
+    ],
+    [
+      1797220825175,
+      "connectable"
+    ],
+    [
+      1797220830191,
+      "connectable"
+    ],
+    [
+      1797220835200,
+      "connectable"
+    ],
+    [
+      1797220840220,
+      "connectable"
+    ],
+    [
+      1797220845232,
+      "connectable"
+    ],
+    [
+      1797220850248,
+      "connectable"
+    ],
+    [
+      1797220855259,
+      "connectable"
+    ],
+    [
+      1797220860266,
+      "connectable"
+    ],
+    [
+      1797220865291,
+      "connectable"
+    ],
+    [
+      1797220870299,
+      "connectable"
+    ],
+    [
+      1797220875317,
+      "connectable"
+    ],
+    [
+      1797220880386,
+      "connectable"
+    ],
+    [
+      1797220885395,
+      "connectable"
+    ],
+    [
+      1797220890402,
+      "connectable"
+    ],
+    [
+      1797220895413,
+      "connectable"
+    ],
+    [
+      1797220900422,
+      "connectable"
+    ],
+    [
+      1797220905429,
+      "connectable"
+    ],
+    [
+      1797220910445,
+      "connectable"
+    ],
+    [
+      1797220915455,
+      "connectable"
+    ],
+    [
+      1797220920470,
+      "connectable"
+    ],
+    [
+      1797220925482,
+      "connectable"
+    ],
+    [
+      1797220930493,
+      "connectable"
+    ],
+    [
+      1797220935498,
+      "connectable"
+    ],
+    [
+      1797220940518,
+      "connectable"
+    ],
+    [
+      1797220945528,
+      "connectable"
+    ],
+    [
+      1797220950550,
+      "connectable"
+    ],
+    [
+      1797220955769,
+      "connectable"
+    ],
+    [
+      1797220960779,
+      "connectable"
+    ],
+    [
+      1797220965791,
+      "connectable"
+    ],
+    [
+      1797220970819,
+      "connectable"
+    ],
+    [
+      1797220975828,
+      "connectable"
+    ],
+    [
+      1797220980848,
+      "connectable"
+    ],
+    [
+      1797220985861,
+      "connectable"
+    ],
+    [
+      1797220990887,
+      "connectable"
+    ],
+    [
+      1797220995899,
+      "connectable"
+    ],
+    [
+      1797221000907,
+      "connectable"
+    ],
+    [
+      1797221005916,
+      "connectable"
+    ],
+    [
+      1797221010924,
+      "connectable"
+    ],
+    [
+      1797221015932,
+      "connectable"
+    ],
+    [
+      1797221021188,
+      "connectable"
+    ],
+    [
+      1797221026195,
+      "connectable"
+    ],
+    [
+      1797221031208,
+      "connectable"
+    ],
+    [
+      1797221036235,
+      "wakeable"
+    ]
+  ],
+  "wake": [
+    [
+      1797221264917,
+      "wakeable"
+    ],
+    [
+      1797221268923,
+      "wakeable"
+    ],
+    [
+      1797221272932,
+      "wakeable"
+    ],
+    [
+      1797221276957,
+      "wakeable"
+    ],
+    [
+      1797221280965,
+      "wakeable"
+    ],
+    [
+      1797221284984,
+      "wakeable"
+    ],
+    [
+      1797221288996,
+      "wakeable"
+    ],
+    [
+      1797221293007,
+      "wakeable"
+    ],
+    [
+      1797221297029,
+      "wakeable"
+    ],
+    [
+      1797221301040,
+      "wakeable"
+    ],
+    [
+      1797221305049,
+      "wakeable"
+    ],
+    [
+      1797221309063,
+      "wakeable"
+    ],
+    [
+      1797221313078,
+      "wakeable"
+    ],
+    [
+      1797221317095,
+      "wakeable"
+    ],
+    [
+      1797221321107,
+      "wakeable"
+    ],
+    [
+      1797221325114,
+      "wakeable"
+    ],
+    [
+      1797221329122,
+      "wakeable"
+    ],
+    [
+      1797221333129,
+      "wakeable"
+    ],
+    [
+      1797221337146,
+      "wakeable"
+    ],
+    [
+      1797221341153,
+      "wakeable"
+    ],
+    [
+      1797221345161,
+      "wakeable"
+    ],
+    [
+      1797221349175,
+      "wakeable"
+    ],
+    [
+      1797221353190,
+      "wakeable"
+    ],
+    [
+      1797221357199,
+      "wakeable"
+    ],
+    [
+      1797221361211,
+      "wakeable"
+    ],
+    [
+      1797221365226,
+      "wakeable"
+    ],
+    [
+      1797221369245,
+      "wakeable"
+    ],
+    [
+      1797221373263,
+      "wakeable"
+    ],
+    [
+      1797221377279,
+      "wakeable"
+    ],
+    [
+      1797221381286,
+      "wakeable"
+    ],
+    [
+      1797221385294,
+      "wakeable"
+    ],
+    [
+      1797221389305,
+      "wakeable"
+    ],
+    [
+      1797221393319,
+      "wakeable"
+    ],
+    [
+      1797221397328,
+      "wakeable"
+    ],
+    [
+      1797221401349,
+      "wakeable"
+    ],
+    [
+      1797221405359,
+      "wakeable"
+    ],
+    [
+      1797221409371,
+      "wakeable"
+    ],
+    [
+      1797221413391,
+      "wakeable"
+    ],
+    [
+      1797221417407,
+      "wakeable"
+    ],
+    [
+      1797221421421,
+      "wakeable"
+    ],
+    [
+      1797221425441,
+      "wakeable"
+    ],
+    [
+      1797221429453,
+      "wakeable"
+    ],
+    [
+      1797221433460,
+      "wakeable"
+    ],
+    [
+      1797221437482,
+      "wakeable"
+    ],
+    [
+      1797221441490,
+      "wakeable"
+    ],
+    [
+      1797221445499,
+      "wakeable"
+    ],
+    [
+      1797221449517,
+      "wakeable"
+    ],
+    [
+      1797221453527,
+      "wakeable"
+    ],
+    [
+      1797221457552,
+      "wakeable"
+    ],
+    [
+      1797221461568,
+      "wakeable"
+    ],
+    [
+      1797221465586,
+      "wakeable"
+    ],
+    [
+      1797221469594,
+      "wakeable"
+    ],
+    [
+      1797221473611,
+      "wakeable"
+    ],
+    [
+      1797221477627,
+      "wakeable"
+    ],
+    [
+      1797221481645,
+      "wakeable"
+    ],
+    [
+      1797221485662,
+      "wakeable"
+    ],
+    [
+      1797221489686,
+      "wakeable"
+    ],
+    [
+      1797221493702,
+      "wakeable"
+    ],
+    [
+      1797221497715,
+      "wakeable"
+    ],
+    [
+      1797221501726,
+      "wakeable"
+    ],
+    [
+      1797221505739,
+      "wakeable"
+    ],
+    [
+      1797221509748,
+      "wakeable"
+    ],
+    [
+      1797221513760,
+      "wakeable"
+    ],
+    [
+      1797221517793,
+      "wakeable"
+    ],
+    [
+      1797221521802,
+      "connectable"
+    ],
+    [
+      1797221525820,
+      "wakeable"
+    ]
+  ],
+  "video": {
+    "image": [
+      833,
+      134
+    ],
+    "events": 7,
+    "connected_ms": 2109,
+    "frame": [
+      360,
+      800
+    ],
+    "route": "直连（地址族待确认） · 网络范围待确认",
+    "continued": true,
+    "stopped": true
+  },
+  "offline": {
+    "availability": "offline",
+    "enabled": false,
+    "web_start": false,
+    "image": [
+      833,
+      134
+    ],
+    "events": 7
+  },
+  "test_builds": {
+    "boot": "0648e18d0d2580c9c1e65ad67f66141c4f803f818c2a3ca60eca0132e98ca010",
+    "normal": "540074f7e669135ebfba09fc59a493166abe2d7e043d07f886fc041637bb5b0c",
+    "stable": "5f82112e74bd63816b406318058b6011e534ce6a9bcd15774d440db0a40fb61b"
+  },
+  "previous_apk_sha256_before_and_after": "cf89730834c715f22866df110135af7cf99497f287241aaaf0934f66c1e8cee5",
+  "schema": {
+    "phone": "手机事件。at 是手机 Unix 毫秒，dueElapsedMs 是启动后毫秒。",
+    "commands": "服务端，动作、模块、创建时刻 Unix 毫秒、领取、结束。",
+    "events": "序号、模块、来源、状态、手机事件上报时刻 Unix 毫秒、进度。",
+    "images": "图片总数和字节数。",
+    "window": "电脑时钟，开机到回眠抽样。Unix 毫秒和浏览器配对接口状态。",
+    "wake": "电脑时钟，已登记网页任务后到手机领取结束的抽样。Unix 毫秒和浏览器配对接口状态。"
+  }
+}

@@ -7,7 +7,7 @@ import java.util.function.LongSupplier;
 import org.webrtc.CapturerObserver;
 import org.webrtc.VideoFrame;
 
-/** forceFrame() can redeliver the same SurfaceTexture timestamp while the screen is static. */
+/** 纹理源可重送同一帧。区分真实源变化与编码提交，尾帧计时可在独立线程执行。 */
 final class ScreenFrameClock implements CapturerObserver {
     private final CapturerObserver sink;
     private final LongSupplier nowMs;
@@ -18,7 +18,7 @@ final class ScreenFrameClock implements CapturerObserver {
     final AtomicLong sourceChanges;
     private long lastSurfaceTime = Long.MIN_VALUE;
     private long lastDeliveryTime = Long.MIN_VALUE;
-    // Only the texture thread accesses this state or runs the timer.
+    // 采集线程和尾帧定时器通过同一个监视器更新状态。
     private long lastChangeMs;
     private boolean tailPending;
 
@@ -42,7 +42,7 @@ final class ScreenFrameClock implements CapturerObserver {
         }
     }
 
-    private void onTailTimer() {
+    private synchronized void onTailTimer() {
         int delay = quietMs.getAsInt();
         long remaining = lastChangeMs + delay - nowMs.getAsLong();
         if (delay > 0 && remaining > 0) {
@@ -54,7 +54,7 @@ final class ScreenFrameClock implements CapturerObserver {
     }
     @Override public void onCapturerStarted(boolean success) { sink.onCapturerStarted(success); }
     @Override public void onCapturerStopped() { sink.onCapturerStopped(); }
-    @Override public void onFrameCaptured(VideoFrame frame) {
+    @Override public synchronized void onFrameCaptured(VideoFrame frame) {
         // forceFrame() on a new BufferQueue can run before SurfaceFlinger has supplied any image.
         if (frame.getTimestampNs() <= 0) return;
         if (frame.getTimestampNs() != lastSurfaceTime) {

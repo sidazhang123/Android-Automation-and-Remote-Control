@@ -2,6 +2,8 @@
 
 目标机是 Android 13 / MIUI 14。正式连接使用 HTTPS 和 WSS，媒体和控制在手机和浏览器的 WebRTC 连接中传输。被控端包名为 `dev.lowlatency.remote`，接口示例包名为 `dev.lowlatency.sample`。两者可独立安装、单独签名。
 
+App 内 Java 流程可从 `ctx.vision()` 使用逐像素查找和文字轮廓匹配。[接口选择、示例与真机测量](../docs/IMAGE-MATCHING.md)
+
 ## Windows 构建
 
 安装 JDK 17、Python 3.8 以上、Android SDK Platform 36.1 与 Build Tools 36.1.0。从本目录运行：
@@ -23,7 +25,9 @@ py -3 build_android.py --work C:\remote-control-work\android-build
 3. 首次需要本机主人给予该包的 Root 授权。屏幕通过本地私有 Binder 助手取得 Surface，不能获得 Root 采集时，可在设置界面预先授予一次系统录屏作为备用。该备用许可在进程结束或系统撤销后需重新取得。普通网络进程不提供 shell 或 ADB 端点。
 4. 通过系统目录选择器选择一个共享目录，切换后上一个授权将释放。仅收发所选目录的直接子文件；已存在同名文件会被拒绝，上传校验成功后将临时文档改名。目录提供者需支持创建、删除、改名及查询大小。网络或文件校验失败会终止当前文件，重试从头开始。
 5. Android 13 及以上可在 App 高级设置进入系统无障碍设置，启用“远控文字输入辅助”，保留日常键盘。Android 10–12 可在高级设置打开输入法设置，启用“远控文字输入”，再用“选择文字输入法”选中它。两种方式都需要先在被控画面点进可编辑的输入框，再在网页发送文字。可用高级设置里的本机测试画面验证。
-6. 网页断开后立即释放采集、编码和媒体连接，最多保留 5 分钟供快速重连。期间重连会取消原定息屏，本机接手操作也会取消这次自动锁屏。到期后关闭信令与前台服务，释放屏幕锁和会话使用的 Root 助手。长待机由系统持有单次 `ELAPSED_REALTIME_WAKEUP` 闹钟，目标每 10 分钟检查一次服务器登记。负结果或网络失败后结束本轮；正结果会开启 5 分钟信令窗口，等待用户从网页发起会话。停止远控会撤销闹钟。主人可单独选择“开机时自动启用远控”。新安装默认关闭，旧版升级保留原有开机意图。
+6. 网页断开后立即释放远控订阅、编码和媒体连接，最多保留 5 分钟供快速重连。期间重连会取消原定息屏，本机接手操作也会取消这次自动锁屏。到期后若无自动化在线需求则关闭信令与前台服务，释放屏幕锁和会话使用的 Root 助手。长待机由系统持有单次 `ELAPSED_REALTIME_WAKEUP` 闹钟，目标每 10 分钟检查一次服务器登记。检查到人工唤醒请求会开启 5 分钟信令窗口。网络失败仍检查本机计划。停止远控会撤销闹钟。主人可单独选择“开机时自动启用远控”。新安装默认关闭，旧版升级保留原有开机意图。
+
+7. 首页「自动化流程」可启用内置模块，添加开机随机区间、每日时间或跟随计划。流程使用 Root 镜像，远控的系统备用录屏许可无法替代它。可先用「屏幕采集自检」测试，再运行「本机交互测试」或[流程编写示例](app/src/main/java/dev/lowlatency/remote/WorkflowDemo.java)。后者包含并行图检、异步、单调计时和子进程管理。[使用步骤、公共接口和电源状态图](../docs/AUTOMATION.md)
 
 首页的“查看事件日志”可查看最近 120 条本机事件，记录请求启停、协调器上下线、会话和 Root 检查结果。点击“刷新日志”可读取最新事件。诊断不记录屏幕、输入文字、短码或连接密钥。无人值守前在“高级设置”的“系统权限”下使用一次“检查或授权 Root”，并确认已开启通知。修改开机选项、授予外部应用权限、变更共享目录或进入系统授权页时，请先断开浏览器会话，在手机上操作。授权提示结束后可以留在高级设置中重新连接。网络、Root 授权、屏幕锁与系统后台限制都会影响实际可控性。顶部的“协调服务已连接”表示手机已接入信令，浏览器连入后会显示“控制会话进行中”，首帧和操作回显由会话实际验证。
 
@@ -53,7 +57,7 @@ py -3 build_android.py --work C:\remote-control-work\android-build
 |---|---|
 | `start()` | 幂等启用已配置服务地址且获本机通知许可的设备。首次启用自动完成登记。后台调用若受到系统限制，会返回启动异常。 |
 | `stop()` | 停止当前服务并终止连接、采集和编码。下次开机遵循主人设置的独立开关。 |
-| `getStatus()` | UTF-8 JSON，包含 `version`、`enabled`、`autoStartOnBoot`、`running`、`coordinatorConnected`、`readyForConnection`、`sessionActive` 和 `lastError`。仅查询状态时可创建 Binder 服务，无需采集屏幕或请求 Root。 |
+| `getStatus()` | UTF-8 JSON，包含 `version`、`enabled`、`autoStartOnBoot`、`running`、`coordinatorConnected`、`readyForConnection`、`sessionActive`、`automationRunning`、`deepStandby` 和 `lastError`。仅查询状态时可创建 Binder 服务，无需采集屏幕或请求 Root。 |
 
 示例调用代码在 `sample/src/main/java/dev/lowlatency/sample/SampleActivity.java`。AIDL 方法在每次调用时检查 Binder UID、该 UID 唯一所属包及其当前签名，未经授予会抛出 `SecurityException`。断开绑定无需停止远控服务。
 

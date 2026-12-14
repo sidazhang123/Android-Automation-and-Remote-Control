@@ -1,3 +1,4 @@
+// 协调器 SQLite 存储。设备、配对授权和对应的自动化数据共享生命周期管理。
 package main
 
 import (
@@ -75,6 +76,10 @@ CREATE INDEX IF NOT EXISTS auto_idle ON auto_installs(paired,last_seen);`)
 		return nil, err
 	}
 	s := &store{db: db}
+	if err = s.initAutomation(); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err = s.initWakePush(); err != nil {
 		db.Close()
 		return nil, err
@@ -99,6 +104,9 @@ func (s *store) derive(key []byte, label string) []byte {
 	return h.Sum(nil)
 }
 func pruneTx(tx *sql.Tx, now time.Time) error {
+	if err := pruneAutomation(tx, now); err != nil {
+		return err
+	}
 	if _, e := tx.Exec("DELETE FROM wake_requests WHERE exp<=?", now.Unix()); e != nil {
 		return e
 	}

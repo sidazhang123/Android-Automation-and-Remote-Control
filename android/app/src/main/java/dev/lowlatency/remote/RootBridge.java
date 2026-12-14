@@ -11,15 +11,44 @@ import com.topjohnwu.superuser.Shell;
 import com.topjohnwu.superuser.ipc.RootService;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.CancellationException;
+import java.util.function.BooleanSupplier;
 
-/** One ordinary, non-daemon binding for the visible control session. */
+/** 远控和本地自动化共用一条普通 Root 绑定。最后一位使用者退出且重连窗口已结束时才解绑。 */
 final class RootBridge {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile Link current;
+    private static int users;
+    private static boolean reconnect;
     // libsu keeps its launch pending until the child connects. Retain its launch
     // task so a later, authorized attempt can recover after a handshake timeout.
     private static Shell.Task pendingLaunch; // main thread only
     private RootBridge() {}
+
+    /** 由每个屏幕使用者持有，重复释放无效。 */
+    static final class Lease {
+        private boolean released;
+
+        /** 远控开始后接管先前的重连窗口，自动化不会改变窗口。 */
+        private Lease(boolean remote) {
+            users++;
+            if (remote) reconnect=false;
+        }
+
+        /** 远控可选择继续保留绑定，等服务在息屏检查后显式关闭。 */
+        void release(boolean keep) {
+            synchronized (RootBridge.class) {
+                if (released) return;
+                released=true;
+                reconnect |= keep;
+                if (--users==0 && !reconnect) disconnect(current);
+            }
+        }
+    }
+
+    /** 只登记使用意图，未请求输入或镜像前不启动 Root。 */
+    static synchronized Lease retain(boolean remote) { return new Lease(remote); }
 
     private static final class Link implements ServiceConnection {
         final CompletableFuture<IPrivilegedOps> bound = new CompletableFuture<>();
@@ -41,10 +70,16 @@ final class RootBridge {
         return get(context,45_000);
     }
     static IPrivilegedOps get(Context context,long timeoutMillis) throws Exception {
+        return get(context,timeoutMillis,()->true);
+    }
+    /** 等待共享绑定，定期复核调用者。一个用户取消或超时不能使其他用户的绑定失效。 */
+    static IPrivilegedOps get(Context context,long timeoutMillis,BooleanSupplier allowed) throws Exception {
         if (Looper.myLooper() == Looper.getMainLooper())
             throw new IllegalStateException("Root binding requires a worker thread");
+        if (!allowed.getAsBoolean()) throw new CancellationException("Root 请求已取消");
         Link link;
         synchronized (RootBridge.class) {
+            if (current!=null && current.bound.isCompletedExceptionally()) disconnect(current);
             if (current == null) {
                 Link next = new Link();
                 current = next;
@@ -52,8 +87,21 @@ final class RootBridge {
             }
             link = current;
         }
-        try { return link.bound.get(timeoutMillis, TimeUnit.MILLISECONDS); }
-        catch (Exception ex) { disconnect(link); throw ex; }
+        long deadline = android.os.SystemClock.elapsedRealtime()+timeoutMillis;
+        try {
+            while (allowed.getAsBoolean()) {
+                long left = deadline-android.os.SystemClock.elapsedRealtime();
+                if (left<=0) throw new TimeoutException("Root 绑定超时");
+                try { return link.bound.get(Math.min(100,left), TimeUnit.MILLISECONDS); }
+                catch (TimeoutException wait) { /* 下一轮先检查取消。 */ }
+            }
+            throw new CancellationException("Root 请求已取消");
+        } catch (Exception ex) {
+            synchronized (RootBridge.class) {
+                if (link.bound.isCompletedExceptionally() || (users==0 && !reconnect)) disconnect(link);
+            }
+            throw ex;
+        }
     }
     private static void launch(Context context, Link link) {
         try (Shell shell = Shell.Builder.create().setContext(context).setTimeout(30).build()) {
@@ -87,7 +135,11 @@ final class RootBridge {
         if (link == null || !link.bound.isDone() || link.bound.isCompletedExceptionally()) return null;
         return link.bound.getNow(null);
     }
-    static void close() { disconnect(current); }
+    /** 停止显式保留。仍有活动会话时，最后一次 release 负责解绑。 */
+    static synchronized void close() {
+        reconnect=false;
+        if (users==0) disconnect(current);
+    }
     private static synchronized void disconnect(Link link) {
         if (link == null || current != link) return;
         current = null;

@@ -8,6 +8,7 @@ import {
   readMetrics,
   videoPoint,
 } from "./rtc.mjs?v=relay-gate-1";
+import { setupAutomation } from "./automation.mjs?v=1";
 import { FileTransfer, validName } from "./files.mjs";
 import { parsePairCode, pairedTarget, deviceAvailability } from "./pairing.mjs?v=availability-1";
 import { DirectCheck } from "./direct-check.mjs";
@@ -69,6 +70,8 @@ const pointers = new Map(),
   pendingMoves = new Map();
 let moveFrame = 0;
 const appBase = new URL("./", import.meta.url);
+const automation = setupAutomation({request, appBase, current: () => target,
+  device: id => knownDevices.find(d => d.id === id), stale: () => deviceListStale});
 const testMode = appBase.pathname === "/" ? new URLSearchParams(location.search).get("test") : null;
 const cloudflareTest = testMode === "cloudflare-ipv6";
 const directTest = testMode === "direct" || cloudflareTest;
@@ -166,6 +169,12 @@ function explain(value) {
       revoked: "设备主人已撤销授权",
       authorization_expired: "浏览器授权已失效",
       device_offline: "手机当前无法连接，可刷新列表查看状态",
+      automation_disabled: "请先在手机上启用自动化流程",
+      module_unknown: "手机模块已更新，请重新选择",
+      command_not_pending: "手机已领取此任务或指令已过期",
+      command_conflict: "指令编号已使用，请刷新后再试",
+      run_not_active: "该流程已经结束",
+      queue_full: "待执行的指令较多，请稍后再试",
       device_busy: "设备正被另一个会话控制",
       device_not_ready: "设备尚未准备好画面",
       wake_failed: "手机唤醒失败，请在手机上检查服务状态",
@@ -387,7 +396,11 @@ function renderDevices(items) {
       if (pending) detail.textContent += " 唤醒登记有效至 " + localTime(new Date(d.wakeExpiresAt * 1000)) + "。";
       action.setAttribute("aria-describedby", detail.id);
     }
-    row.append(detail);
+    const flows = makeButton("自动化", () => automation.open(d));
+    flows.className = "automation-link";
+    flows.setAttribute("aria-label", "自动化 " + (d.name || d.id));
+    flows.setAttribute("aria-haspopup", "dialog");
+    row.append(detail, flows);
     rows.append(row);
   }
   // 相同结果保留原按钮，后台刷新不会移走键盘焦点或让读屏重复播报。
@@ -593,6 +606,7 @@ function chooseDevice(d) {
   if (!directTest && relaySwitch.checked) beginRelayDeadline();
   $("session-result").hidden = true;
   target = d;
+  automation.watch(d);
   restoreQuality();
   activity((d.name || "设备") + " · " + (directTest ? "开始直连诊断" : relaySwitch.checked ? "开始中继连接" : "开始自动连接"));
   updateCloudflareConsent();
@@ -752,6 +766,7 @@ function finish(reason, code = "web_other") {
   clearTimeout(retryTimer);
   desired = null;
   target = null;
+  automation.watch(null);
   if (cloudflareOptIn) {
     cloudflareOptIn.checked = false;
     updateCloudflareConsent();

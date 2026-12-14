@@ -1,3 +1,4 @@
+import { canStartAutomation } from "./automation.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -5,6 +6,17 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { applicationKey, iosHomeScreenHint } from "./wake-push.mjs";
 import {DirectCheck, addressClass} from "./direct-check.mjs";
+
+// 配对浏览器只有在设备状态已确认且手机允许自动化时才允许发起运行。
+test("automation start follows device availability and the phone switch",()=>{
+  for(const availability of ["connectable","wakeable","offline","unknown"]){
+    const device={availability};
+    assert.equal(canStartAutomation(device,true,false),["connectable","wakeable"].includes(availability));
+    assert.equal(canStartAutomation(device,false,false),false);
+    assert.equal(canStartAutomation(device,true,true),false);
+  }
+  assert.equal(canStartAutomation(undefined,true,false),false);
+});
 
 // 验证 PushManager 只接收完整 P-256 公钥，错误配置不触发订阅。
 test("wake push decodes the configured uncompressed VAPID key", () => {

@@ -160,8 +160,21 @@ public final class StandbyAlarm extends BroadcastReceiver {
             try {
                 if (ServicePreferences.standbyRevision(app) != revision) return;
                 if (!"stop".equals(event) && (ticket(app) != next || !AgentService.allowed(app))) return;
-                if (Enrollment.standbyEvent(app, event, revision) && !"stop".equals(event))
-                    AgentService.startPendingWake(app, next, revision);
+                boolean check="check".equals(event);
+                boolean local=check && AgentService.localTaskReady(app);
+                int flags=0;
+                try {
+                    flags=Enrollment.standbyEvent(app,event,revision);
+                } finally {
+                    // 本机日历和跟随任务与 HTTPS 成败无关，每次只领取当前代次的结果。
+                    if(!"stop".equals(event)) {
+                        if((flags&1)!=0) AgentService.startPendingWake(app,next,revision);
+                        else if(local||(flags&2)!=0) AgentService.startPendingAutomation(app,next,revision,(flags&2)!=0);
+                        else AgentService.retryReports(app);
+                    } else if(ServicePreferences.standbyRevision(app)==revision&&!AgentService.allowed(app)){
+                        AgentService.retryReports(app);
+                    }
+                }
             } catch (Exception unavailable) {
                 // No retry thread. The next planned check repairs missed entry events.
                 android.util.Log.i("RemoteStandby", "standby report unavailable: "+event);

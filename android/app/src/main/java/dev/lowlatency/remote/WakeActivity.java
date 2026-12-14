@@ -24,7 +24,7 @@ public final class WakeActivity extends Activity {
         setShowWhenLocked(true); setTurnScreenOn(true);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         TextView message = new TextView(this); message.setGravity(android.view.Gravity.CENTER);
-        message.setText("已配对的远控会话正在唤醒屏幕"); setContentView(message);
+        message.setText(request.automation?"本机自动化正在唤醒屏幕":"已配对的远控会话正在唤醒屏幕"); setContentView(message);
         deadline = request.deadline;
         handler.postDelayed(() -> complete("wake_timeout"),request.remaining());
     }

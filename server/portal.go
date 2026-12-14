@@ -1,3 +1,4 @@
+// 浏览器入口登录和路由隔离。原生设备路径仅允许显式列出的设备请求。
 package main
 
 import (
@@ -190,7 +191,7 @@ func (a *app) portalRoutes(core http.Handler) http.Handler {
 			}
 		}
 		switch p {
-		case "/api/device/enroll", "/api/device/register", "/api/device/pairing", "/api/device/revoke", "/api/device/wake-check":
+		case "/api/device/enroll", "/api/device/register", "/api/device/pairing", "/api/device/revoke", "/api/device/wake-check", "/api/device/automation/sync":
 			core.ServeHTTP(w, r)
 			return
 		case "/ws":

@@ -169,7 +169,7 @@ func (a *app) wakeRequest(w http.ResponseWriter, r *http.Request) {
 	respond(w, http.StatusOK, out)
 }
 
-// deviceWakeCheck 根据设备身份返回一个布尔值；空查询不建立连接或占用会话。
+// deviceWakeCheck 分别提示远控登记和待领自动化命令。仅有自动化工作时无需开启远控窗口。
 func (a *app) deviceWakeCheck(w http.ResponseWriter, r *http.Request) {
 	received := time.Now()
 	id, err := a.store.device(bearer(r))
@@ -194,24 +194,25 @@ func (a *app) deviceWakeCheck(w http.ResponseWriter, r *http.Request) {
 		fault(w, http.StatusInternalServerError, "storage_error")
 		return
 	}
-	pending, err := a.hub.standbyCheck(id, input, received)
+	pending, automationPending, err := a.hub.standbyCheck(id, input, received)
 	if err != nil {
 		fault(w, http.StatusInternalServerError, "storage_error")
 		return
 	}
-	respond(w, http.StatusOK, message{"pending": pending})
+	respond(w, http.StatusOK, message{"pending": pending, "automationPending": automationPending})
 }
 
-func (h *hub) standbyCheck(id string, input standbyEvent, received time.Time) (bool, error) {
+// standbyCheck 在原有待机代次校验通过后读取两类提示。过期消息不得清除命令或触发同步。
+func (h *hub) standbyCheck(id string, input standbyEvent, received time.Time) (bool, bool, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	online := h.devices[id]
 	if input.Revision == 0 && online != nil {
-		return false, nil
+		return false, false, nil
 	}
 	current, err := h.store.standbyEvent(id, input.Standby, input.Revision, received)
 	if err != nil || !current {
-		return false, err
+		return false, false, err
 	}
 	if online != nil && input.Revision > online.standbyRevision {
 		// Enter/stop may arrive just before the retiring socket's close frame.
@@ -223,7 +224,13 @@ func (h *hub) standbyCheck(id string, input standbyEvent, received time.Time) (b
 		online.close()
 	}
 	if input.Standby == "stop" {
-		return false, nil
+		return false, false, h.store.disableAutomation(id)
 	}
-	return h.store.pendingWake(id, time.Now())
+	now := time.Now()
+	pending, err := h.store.pendingWake(id, now)
+	if err != nil {
+		return false, false, err
+	}
+	automation, err := h.store.pendingAutomation(id, now)
+	return pending, automation, err
 }

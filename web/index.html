@@ -10,8 +10,9 @@
     <title>设备远控台</title>
     <link rel="manifest" href="./app.webmanifest" crossorigin="use-credentials" />
     <link rel="apple-touch-icon" href="./app-icon-192.png" />
-    <link rel="stylesheet" href="./style.css?v=notify-button-1" />
-    <script type="module" src="./main.mjs?v=quality-prefs-1"></script>
+    <link rel="stylesheet" href="./style.css?v=automation-1" />
+    <link rel="stylesheet" href="./automation.css?v=1" />
+    <script type="module" src="./main.mjs?v=automation-1"></script>
   </head>
   <body>
     <header class="mast">
@@ -86,6 +87,10 @@
           <button type="button" id="disconnect" disabled>断开</button>
         </div>
         <div class="stage" id="stage">
+          <div id="automation-live" role="status" hidden>
+            <span id="automation-caption"></span>
+            <button id="automation-stop" type="button">停止自动化</button>
+          </div>
           <video
             id="video"
             muted
@@ -127,6 +132,7 @@
                 <dd id="rtt">—</dd>
               </div>
             </dl>
+            <button id="automation-open" type="button" aria-haspopup="dialog">自动化流程与记录</button>
             <fieldset id="controls" disabled>
               <legend>远程操作</legend>
               <div class="key-row">
@@ -235,6 +241,38 @@
       <div id="sheet-actions">
         <button type="button" id="toggle-fullscreen" hidden>进入全屏</button>
       </div>
+    </dialog>
+    <dialog id="automation-panel" aria-labelledby="automation-title">
+      <div class="sheet-heading">
+        <div><h2 id="automation-title">自动化流程</h2><p id="automation-device" class="note"></p></div>
+        <button id="automation-close" type="button" autofocus>关闭</button>
+      </div>
+      <div class="automation-body">
+        <section id="automation-launch">
+          <label for="automation-module">选择流程</label>
+          <div class="row">
+            <select id="automation-module" disabled></select>
+            <button class="primary" id="automation-start" type="button" disabled>启动</button>
+          </div>
+          <p id="automation-description" class="note"></p>
+          <p id="automation-hint" class="note"></p>
+          <p id="automation-message" role="status"></p>
+        </section>
+        <div id="automation-orders"></div>
+        <section id="automation-history">
+          <div class="section-title"><h3>运行记录</h3><span class="note">最近 72 小时</span></div>
+          <div id="automation-runs"></div>
+        </section>
+        <section id="automation-detail" hidden>
+          <button type="button" id="automation-back">返回记录</button>
+          <h3 id="automation-name"></h3>
+          <ol id="automation-events"></ol>
+        </section>
+      </div>
+    </dialog>
+    <dialog id="automation-image" aria-label="报告图片">
+      <button id="automation-image-close" type="button" autofocus>关闭图片</button>
+      <img alt="流程上报的截图" />
     </dialog>
     <dialog id="shutdown-dialog" aria-labelledby="shutdown-title" aria-describedby="shutdown-message">
       <h2 id="shutdown-title">关闭设备电源？</h2>

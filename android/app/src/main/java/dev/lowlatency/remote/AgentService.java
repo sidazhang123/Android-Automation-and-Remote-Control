@@ -12,7 +12,77 @@ import java.net.URI;
 import java.util.*;
 import java.util.concurrent.*;
 
+/** 前台远控与自动化的生命周期入口，统一维护信令和待机转换。 */
 public class AgentService extends Service {
+    private static final String AUTOMATION="dev.lowlatency.remote.AUTOMATION";
+    private static final String PULL="pull";
+    private volatile PowerCoordinator power;
+    private volatile boolean initialized;
+
+    /** 在进程内请求重新评估调度；深待机中仅可执行的任务才需要拉起服务。 */
+    static synchronized void automationChanged(Context context){
+        Context app=context.getApplicationContext();
+        if(!allowed(app))return;
+        AutomationSync.request(app);
+        AgentService s=current;
+        if(s!=null&&s.power!=null&&!s.stopping&&!s.dying){s.power.refresh();return;}
+        if(AutomationScheduler.enabled(app)&&AutomationScheduler.hasReady(app))startAutomation(app,false);
+    }
+    /** 由系统精确闹钟、周期检查或本机运行入口调用，不额外赠送五分钟窗口。 */
+    static synchronized void startAutomation(Context c,boolean pull){
+        if(!allowed(c)||!AutomationScheduler.enabled(c))return;
+        AgentService s=current;
+        if(s!=null&&!s.stopping&&!s.dying&&s.power!=null){
+            if(pull)s.power.pull();
+            s.power.refresh();return;
+        }
+        try {
+            checkStart(c);
+            if(SystemClock.elapsedRealtime()>=startPendingUntil){
+                c.startForegroundService(new Intent(c,AgentService.class).setAction(AUTOMATION).putExtra(PULL,pull));
+                startPendingUntil=SystemClock.elapsedRealtime()+10000;
+            }
+        } catch(RuntimeException failure){recordStartFailure(c,failure,EventLog.Event.START_FAILED);}
+    }
+    /** 指令按运行实例取消，停止当前流程不影响人工会话。 */
+    static void stopAutomation(Context context,String id){
+        AgentService s=current;
+        if(s!=null&&s.power!=null&&!s.dying&&!s.stopping)s.power.stop(id);
+        else AutomationScheduler.cancelQueued(context,id);
+    }
+    /** 自动化仅依赖本机已授权的运行意愿，网络不可用时仍能执行本地计划。 */
+    boolean automationAllowed(){
+        return !dying&&!stopping&&current==this&&allowed(this)&&AutomationScheduler.enabled(this)
+            &&!configurationOpen&&!OwnerScreen.protectedOwner(this)&&!AutomationActivity.protectedPage()
+            &&getSystemService(UserManager.class).isUserUnlocked()&&!secureLocked()&&notificationsAllowed(this);
+    }
+    /** 供屏幕采集和状态页独立查询执行情况。 */
+    boolean automationActive(){return power!=null&&power.executing();}
+    /** 本机权限页、人工使用及快速重连的屏幕锁优先。 */
+    boolean automationMaySleep(){
+        return !active&&!configurationOpen&&!OwnerScreen.protectedOwner(this)&&!AutomationActivity.protectedPage()
+            &&!dying&&!stopping&&lastSessionEnd<0;
+    }
+    /** 仅归还本次唤亮的屏幕，重新检查本机活动后才请求锁屏。 */
+    void restoreAutomationScreen(long lastInput){
+        IPrivilegedOps ops=RootBridge.connected();
+        if(ops==null)return;
+        try{
+            long activity=ops.lastUserActivity();
+            if(activity>=0&&activity<=lastInput&&automationMaySleep()&&getSystemService(PowerManager.class).isInteractive())
+                ops.sleepAndLock();
+        }catch(RemoteException ignored){}
+    }
+    /** 回到信令串行线程做最终裁决，保障仍有效的远控窗口不被自动化清理。 */
+    void automationEvaluated(){
+        post(()->{
+            if(!initialized||dying||stopping||current!=this)return;
+            boolean running=automationActive();
+            if(running!=lastAutomation){lastAutomation=running;notifyState();}
+            if(power.maySleep(active,standbyTimer!=null))sleepTransport();
+        });
+    }
+    private boolean lastAutomation;
     static volatile Intent projection;
     static volatile boolean configurationOpen;
     static volatile AgentService current;
@@ -29,7 +99,7 @@ public class AgentService extends Service {
     private RtcSession peer;
     private volatile String sid="",endedSid="";
     private int failures;
-    private long lastRx, lastPing;
+    private long lastRx, lastPing, lastReportCheck;
     private ScheduledFuture<?> heartbeat;
     private ScheduledFuture<?> retry;
     private ScheduledFuture<?> handshakeTimeout;
@@ -37,7 +107,8 @@ public class AgentService extends Service {
     // call endLocal again and must leave the original disconnect deadline intact.
     private ScheduledFuture<?> standbyTimer, mediaTimeout;
     private ScheduledFuture<?> firstControlTimeout;
-    private long standbyGeneration, mediaLostAt = -1, lastSessionEnd = -1;
+    private long standbyGeneration, mediaLostAt = -1;
+    private volatile long lastSessionEnd = -1;
     private BroadcastReceiver unlockReceiver;
     private PowerManager.WakeLock activeScreen;
     @SuppressWarnings("deprecation")
@@ -115,7 +186,10 @@ public class AgentService extends Service {
             if(!ServicePreferences.reconcile(c,true))return;
             checkStart(c);
             if(StandbyAlarm.restoreSleeping(c,false))return;
-            if(requestStart(c,true))EventLog.record(c,EventLog.Event.BOOT_START);
+            if(requestStart(c,true)){
+                if(ServicePreferences.auto(c))AutomationScheduler.boot(c);
+                EventLog.record(c,EventLog.Event.BOOT_START);
+            }
         }catch(RuntimeException restricted){
             recordStartFailure(c,restricted,EventLog.Event.BOOT_BLOCKED);
         }
@@ -142,9 +216,11 @@ public class AgentService extends Service {
     }
     static synchronized void disable(Context c){
         ServicePreferences.runtime(c,false);startPendingUntil=0;
+        AutomationAlarm.schedule(c,0,false);
+        AutomationScheduler.stop(c);
         StandbyAlarm.cancel(c);
         AgentService service=current;
-        if(service!=null){service.stoppedByOwner=true;service.stopping=true;if(service.active)WakeGate.cancel();service.releaseScreen();}
+        if(service!=null){service.stoppedByOwner=true;service.stopping=true;if(service.power!=null)service.power.close();if(service.active)WakeGate.cancel();service.releaseScreen();}
         c.stopService(new Intent(c,AgentService.class));projection=null;
         StandbyAlarm.reportStop(c);
         EventLog.record(c,EventLog.Event.STOP_REQUESTED);
@@ -152,14 +228,14 @@ public class AgentService extends Service {
     static JSONObject status(Context c){
         AgentService s=current;boolean alive=s!=null&&!s.dying&&!s.stopping,enabled=allowed(c);
         return Json.of("version",1,"enabled",enabled,"autoStartOnBoot",autoStartOnBoot(c),"running",alive,
-            "coordinatorConnected",alive&&s.online,"sessionActive",alive&&s.active,"deepStandby",enabled&&StandbyAlarm.ticket(c)>0,
-            "readyForConnection",enabled&&alive&&!s.active&&s.authenticatedLink()&&!OwnerScreen.protectedOwner(c),
+            "coordinatorConnected",alive&&s.online,"sessionActive",alive&&s.active,"automationRunning",alive&&s.automationActive(),"deepStandby",enabled&&StandbyAlarm.ticket(c)>0,
+            "readyForConnection",enabled&&alive&&!s.active&&s.authenticatedLink()&&!OwnerScreen.protectedOwner(c)&&!AutomationActivity.protectedPage(),
             "lastError",Store.prefs(c).getString("lastError",""));
     }
     private void error(String s){Store.prefs(this).edit().putString("lastError",s).apply();}
     private boolean secureLocked(){KeyguardManager keyguard=getSystemService(KeyguardManager.class);return keyguard.isDeviceSecure()&&(keyguard.isKeyguardLocked()||keyguard.isDeviceLocked());}
     private boolean authenticatedLink(){WebSocketClient s=socket;return !dying&&!stopping&&allowed(this)&&online&&s!=null&&s.isOpen()&&(sid.isEmpty()||!sid.equals(endedSid))&&getSystemService(NotificationManager.class).areNotificationsEnabled();}
-    boolean canOperate(){return authenticatedLink()&&!configurationOpen&&!OwnerScreen.protectedOwner(this)&&(!wakePrepared||!secureLocked());}
+    boolean canOperate(){return authenticatedLink()&&!AutomationActivity.protectedPage()&&!configurationOpen&&!OwnerScreen.protectedOwner(this)&&(!wakePrepared||!secureLocked());}
     static void localConfiguration(){
         configurationOpen=true;WakeGate.cancel();
         AgentService service=current;
@@ -179,7 +255,7 @@ public class AgentService extends Service {
         if(dying||current!=this)return;
         PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,AgentService.class).setAction("STOP"),PendingIntent.FLAG_IMMUTABLE);
-        Notification note=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_upload).setContentTitle(active?"正在远程控制本机":"远程协助待连接").setContentText(active?"正在共享屏幕；可随时停止":online?"已连接协调服务器":"正在等待网络").setOngoing(true).setContentIntent(open).addAction(0,"停止",stop).build();
+        Notification note=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_upload).setContentTitle(automationActive()?(active?"远程控制及自动化运行中":"自动化流程运行中"):active?"正在远程控制本机":"远程协助待连接").setContentText(active?"正在共享屏幕；可随时停止":online?"已连接协调服务器":"正在等待网络").setOngoing(true).setContentIntent(open).addAction(0,"停止",stop).build();
         startForeground(NOTE,note);
     }
     public void onCreate(){
@@ -191,6 +267,8 @@ public class AgentService extends Service {
             dying=true;stopSelf();return;
         }
         EventLog.record(this,EventLog.Event.SERVICE_STARTED);
+        power=new PowerCoordinator(this);
+        AutomationScheduler.recover(this);
         watchFirstUnlock();
         post(this::scheduleHeartbeat);
     }
@@ -201,6 +279,7 @@ public class AgentService extends Service {
             @Override public void onReceive(Context c,Intent i){
                 if(Intent.ACTION_USER_UNLOCKED.equals(i.getAction())&&user.isUserUnlocked()){
                     stopWatchingUnlock();
+                    power.refresh();
                     if(!stopping&&allowed(c))post(()->{if(socket==null)connect();});
                 }
             }
@@ -220,9 +299,21 @@ public class AgentService extends Service {
         // 系统在服务退出与进程回收的交界重建时，继续已登记的深待机。
         if(i==null&&StandbyAlarm.ticket(this)>0){stopSelf();return START_NOT_STICKY;}
         stopping=false;stoppedByOwner=false;
+        boolean automation=i==null?AutomationScheduler.enabled(this):AUTOMATION.equals(i.getAction());
+        if(automation&&i!=null&&i.getBooleanExtra(PULL,false))power.pull();
+        power.refresh();
         post(()->{
-            if(!active&&standbyTimer==null)armFastWindow(-1);
+            if(!active&&standbyTimer==null){
+                if(!automation)armFastWindow(-1);
+                else synchronized(AgentService.class){
+                    long previous=StandbyAlarm.ticket(this);
+                    if(previous<0&&-previous>SystemClock.elapsedRealtime())armFastWindow(-1,-previous-SystemClock.elapsedRealtime());
+                    else StandbyAlarm.cancel(this);
+                }
+            }
+            initialized=true;
             if(socket==null)connect();
+            automationEvaluated();
         });return START_STICKY;
     }
     private void connect(){
@@ -238,10 +329,14 @@ public class AgentService extends Service {
             }
             java.util.concurrent.atomic.AtomicBoolean rejected=new java.util.concurrent.atomic.AtomicBoolean();
             WebSocketClient client=new WebSocketClient(URI.create("wss"+origin.substring(5)+"/ws?standbyRevision="+revision),new DeviceHandshake(rejected),Collections.singletonMap("Authorization","Bearer "+auth),10000) {
-                @Override public void onOpen(ServerHandshake h){post(()->{if(socket!=this)return;cancelHandshakeTimeout();online=true;failures=0;lastRx=SystemClock.elapsedRealtime();lastPing=lastRx;error("");EventLog.record(AgentService.this,EventLog.Event.COORDINATOR_ONLINE);notifyState();});}
+                @Override public void onOpen(ServerHandshake h){post(()->{if(socket!=this)return;cancelHandshakeTimeout();online=true;failures=0;lastRx=SystemClock.elapsedRealtime();lastPing=lastRx;error("");EventLog.record(AgentService.this,EventLog.Event.COORDINATOR_ONLINE);notifyState();AutomationSync.request(AgentService.this);});}
                 @Override public void onMessage(String data){
                     if(data.length()>256*1024){close();return;}
                     try{JSONObject m=new JSONObject(data);if(socket==this&&"end".equals(m.optString("type"))){endedSid=m.optString("sessionId");if(endedSid.equals(sid))WakeGate.cancel();}}catch(JSONException ignored){}
+                    if(socket==this&&data.contains("automation-pending")){
+                        try {if("automation-pending".equals(new JSONObject(data).optString("type"))){power.pull();return;}}
+                        catch(JSONException ignored){}
+                    }
                     post(()->{if(socket!=this)return;lastRx=SystemClock.elapsedRealtime();handle(data);});
                 }
                 @Override public void onClose(int code,String reason,boolean remote){if(socket==this)WakeGate.cancel();post(()->{
@@ -293,6 +388,10 @@ public class AgentService extends Service {
             if(!canOperate()&&peer!=null){end(secureLocked()?SessionEnd.LOCAL_UNLOCK:SessionEnd.LOCAL_PERMISSION);return;}
             if(t-lastRx>(active?20000:90000)){abortTransport(socket);dropped();return;}
             if(active)keepActiveScreen();
+            if(t-lastReportCheck>=30000){
+                lastReportCheck=t;
+                if(AutomationSync.pending(this))AutomationSync.request(this);
+            }
             if(t-lastPing>=(active?5000:30000)){send(Json.of("type","ping"));lastPing=t;}
         }
     }
@@ -339,10 +438,13 @@ public class AgentService extends Service {
     }
     /** 为开机、收到待机请求或结束会话建立一次五分钟窗口；普通重连不延长这个期限。 */
     private void armFastWindow(long endedAt){
+        armFastWindow(endedAt,endedAt<0?ScreenStandby.GRACE_MS:ScreenStandby.remaining(endedAt,SystemClock.uptimeMillis()));
+    }
+    /** 进程恢复时使用剩余时长，不因自动化启动而重置重连窗口。 */
+    private void armFastWindow(long endedAt,long delay){
         synchronized(AgentService.class){
             if(dying||stopping||active||!allowed(this))return;
             if(standbyTimer!=null)standbyTimer.cancel(false);
-            long delay=endedAt<0?ScreenStandby.GRACE_MS:ScreenStandby.remaining(endedAt,SystemClock.uptimeMillis());
             lastSessionEnd=endedAt;
             StandbyAlarm.cancel(this);
             long ticket=StandbyAlarm.schedule(this,false,delay);
@@ -365,9 +467,30 @@ public class AgentService extends Service {
                     service.finishStandby(service.standbyGeneration,service.lastSessionEnd);
             });
         }else{
+            AutomationScheduler.recover(context);
+            AutomationScheduler.check(context);
+            if(AutomationScheduler.enabled(context)&&(AutomationScheduler.nextBoot(context)>SystemClock.elapsedRealtime()||AutomationScheduler.hasReady(context))){
+                startAutomation(context,false);
+                if(startPendingUntil>SystemClock.elapsedRealtime())return;
+            }
             StandbyAlarm.enter(context);
         }
     }
+    /** 深待机检查仅更新本机计划，未启用时不请求 Root、唤屏或连接网络。 */
+    static boolean localTaskReady(Context c){
+        if(!AutomationScheduler.enabled(c))return false;
+        AutomationScheduler.recover(c);
+        AutomationScheduler.check(c);
+        KeyguardManager lock=c.getSystemService(KeyguardManager.class);
+        return AutomationScheduler.hasReady(c)&&c.getSystemService(UserManager.class).isUserUnlocked()
+            &&!(lock.isDeviceSecure()&&(lock.isDeviceLocked()||lock.isKeyguardLocked()));
+    }
+    /** 旧广播不得在停用或手动上线后再启动自动化服务。 */
+    static synchronized void startPendingAutomation(Context c,long ticket,long revision,boolean pull){
+        if(StandbyAlarm.ticket(c)==ticket&&ServicePreferences.standbyRevision(c)==revision)startAutomation(c,pull);
+    }
+    /** 借用既有待机检查补发，不建立新的系统闹钟。 */
+    static void retryReports(Context c){AutomationSync.flushOnce(c);}
     /** 只有同一轮检查仍有效，才能在手机保持息屏时短暂重建信令。 */
     static synchronized void startPendingWake(Context context,long ticket,long revision){
         if(ticket!=StandbyAlarm.ticket(context)||ServicePreferences.standbyRevision(context)!=revision||!allowed(context))return;
@@ -377,7 +500,7 @@ public class AgentService extends Service {
     /** 安排下一次系统检查后，停掉前台服务及所有连接和执行器。 */
     private void sleepTransport(){
         synchronized(AgentService.class){
-            if(dying||stopping||active||current!=this||!allowed(this))return;
+            if(dying||stopping||current!=this||!allowed(this)||!initialized||!power.maySleep(active,standbyTimer!=null))return;
             stopping=true;
             StandbyAlarm.enter(this);
             WebSocketClient previous=socket;socket=null;online=false;
@@ -390,7 +513,7 @@ public class AgentService extends Service {
         PowerManager power=getSystemService(PowerManager.class);
         IPrivilegedOps ops=RootBridge.connected();
         long activity=-1;
-        if(endedAt>=0&&canEnterStandby()&&ops!=null&&power.isInteractive()){
+        if(endedAt>=0&&!automationActive()&&canEnterStandby()&&ops!=null&&power.isInteractive()){
             try{activity=ops.lastUserActivity();}catch(RemoteException ignored){}
         }
         final long lastActivity=activity;
@@ -398,7 +521,7 @@ public class AgentService extends Service {
         post(()->{
             if(generation!=standbyGeneration)return;
             try{
-                if(endedAt<0||!canEnterStandby()||!power.isInteractive())return;
+                if(endedAt<0||automationActive()||!canEnterStandby()||!power.isInteractive())return;
                 if(lastActivity>endedAt){
                     EventLog.record(this,EventLog.Event.STANDBY_LOCAL_USE);return;
                 }
@@ -408,7 +531,11 @@ public class AgentService extends Service {
                 boolean slept=lastActivity>=0&&ops!=null&&ops.sleepAndLock();
                 EventLog.record(this,slept?EventLog.Event.STANDBY_SLEEP:EventLog.Event.STANDBY_FAILED);
             }catch(RemoteException failure){EventLog.record(this,EventLog.Event.STANDBY_FAILED);}
-            finally{cancelStandby(lastSessionEnd>=0);sleepTransport();}
+            finally{
+                cancelStandby(lastSessionEnd>=0);lastSessionEnd=-1;
+                synchronized(AgentService.class){if(StandbyAlarm.ticket(this)<0)StandbyAlarm.cancel(this);}
+                sleepTransport();
+            }
         });
     }
     /** 只让当前会话的首个本机结束原因上行；远端已结束时不回报清理产生的错误。 */
@@ -436,7 +563,7 @@ public class AgentService extends Service {
         wakePrepared=false;
         RtcSession previous=peer;peer=null;sid="";active=false;
         try{
-            if(previous!=null)previous.close(grace);else if(accepted)RootDisplay.stop(grace);
+            if(previous!=null)previous.close(grace);else if(accepted&&!grace)RootBridge.close();
         }finally{
             if(accepted)armFastWindow(grace?endedAt:-1);
             scheduleHeartbeat();
@@ -489,7 +616,7 @@ public class AgentService extends Service {
     }
     public void onDestroy(){
         stopWatchingUnlock();
-        dying=true;if(active)WakeGate.cancel();releaseScreen();if(current==this)current=null;
+        dying=true;if(power!=null)power.close();if(active)WakeGate.cancel();releaseScreen();if(current==this)current=null;
         online=false;active=false;projection=null;EventLog.record(this,EventLog.Event.SERVICE_STOPPED);
         serial.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
         serial.execute(()->{cancelHandshakeTimeout();

@@ -13,6 +13,8 @@
     <meta-data android:name="dev.lowlatency.remote.SIGNAL_ORIGIN" android:value="${signalOrigin}"/>
     <meta-data android:name="dev.lowlatency.remote.LOCAL_ONLY" android:value="${localOnly}"/>
     <service android:name=".PrivilegedOps" android:exported="false"/>
+    <activity android:name=".AutomationActivity" android:exported="false"/>
+    <receiver android:name=".AutomationAlarm" android:directBootAware="true" android:exported="false"/>
     <activity android:name=".TestActivity" android:exported="false"/>
     <activity android:name=".WakeActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="dev.lowlatency.remote.wake" android:theme="@android:style/Theme.Material.Light.NoActionBar"/>
     <service android:name=".RemoteIme" android:label="远控文字输入" android:permission="android.permission.BIND_INPUT_METHOD" android:exported="true">

@@ -2,6 +2,44 @@
 
 被控设备为 Redmi Note 10（M2103K19C），Android 13，MIUI V14.0.2.0.TKSCNXM。控制端分别使用 Windows Chrome 和另一部手机上的 Chrome。
 
+## 0.4.2 流程编写示例与资源回收 · 2026-12-14
+
+- [模块源码](../android/app/src/main/java/dev/lowlatency/remote/WorkflowDemo.java) 和 [接入说明](AUTOMATION.md#在单次运行内安排工作)。保留已有模块标识，增加 `workflow-demo`，运行器在归还执行位之前回收本次注册的任务和进程。
+- `py -3 -B android/tests/automation/run.py` 通过 72 项调度断言、15 项同步检查和四种运行器收尾路径。覆盖停用、删除、快速重新启用、迟到结果及运行看门狗。用真实子线程和本机 Java 子进程验证关屏幕源前已全部退出。待机和电源回归通过。
+- `py -3 -B android/tests/video/run.py --deps <依赖缓存目录>` 六组通过。覆盖父子任务、异常传播、共用时限、排队取消、关闭屏障、跨运行隔离，以及子线程只能分析现有位图的约束。
+- Redmi Note 10 运行 [独立包离屏测试](../android/tests/phone/README.md#单独复测流程编写示例)，验证子进程的正常退出、超时、主动停止及未手动关闭时的自动回收，两个并行分支都能在超时后退出。30、37.5、41.25、45、55 像素五档字体的完成条均通过，替换一个汉字和画面未变化两组全部拒绝。本轮未安装新包，未在前台重跑新示例的 Root 手势、中文输入或 Web 收图。
+- [被控端 APK](../android/dist/app-debug.apk) 为 `dev.lowlatency.remote` 0.4.2（22），arm64-v8a，v3 签名通过。SHA-256 为 `0dd4c23f4b2175d6e9104f4f7c9c5765bc75cdce57c7164f993383d47351d887`。
+
+## 0.4.1 图像匹配 · 2026-12-14
+
+保留精确查找，新增单区域轮廓匹配和限时等待。Redmi Note 10 在独立测试包中通过 HWUI 离屏绘制完成 2,880 组文字与图标对照和 2,400 组数字配对。两种方法均未将不同数字判为相同，轮廓法有两次小号数字未命中。[条件、结果与复测方法](IMAGE-MATCHING.md)
+
+五组画面与控制回归、49 项调度断言和 15 项同步检查通过。当时的本地构建为 arm64-v8a 的 `dev.lowlatency.remote` 0.4.1（21），v3 签名通过，SHA-256 为 `db10f14d9ecd343b92edef8d19f3d07a0600e18a2f8c18e4f15227a359b2f375`，未在测试机安装。
+
+## 0.4.0 自动化框架 · 2026-12-14 独立包真机验证
+
+在下方开发回归之后，使用独立包名 `dev.lowlatency.rclab` 和本机隔离服务完成 Redmi 真机联测。验证了真实重启、开机区间抽样、五分钟窗口结束后的可连接性、Root 屏幕采集、中文输入和图文报告。图像对比单独记录原始模板、形近文字、字号、压缩失真、微小标点、位置和颜色变化的结果。[真机实测与边界](REDMI-AUTOMATION.md) · [图检汇总](../tests/redmi-vision-20261214.json)
+
+## 0.4.0 自动化框架 · 2026-12-14 本地开发回归
+
+本轮测试环境为 Windows、JDK 17、Android 构建工具、Go 1.27.5 和 Chrome 158。使用临时 SQLite、隔离浏览器、合成 WebRTC 设备和 JVM 系统替身。ADB 设备列表为空。以下结果仅覆盖本机开发验证，沿用下文的公网验收标准。
+
+| 入口 | 通过范围 |
+| --- | --- |
+| `py -3 -B android/tests/automation/run.py` | 49 项调度断言及 15 项同步检查。覆盖开机区间和去重、跨午夜、跟随防环、排队、恢复、失效存档、空待发箱重试、停止回执顺序和停用时的补报 |
+| `py -3 -B android/tests/standby/power_test.py` | 35 项电源检查。覆盖精确任务跨越五分钟窗口、多目标、锁屏、最早可执行时机、人工会话并行和自动化结束后回眠 |
+| `py -3 -B android/tests/standby/run.py` | 49 项待机策略和 38 项广播断言，另通过电源状态解析和模拟关机。检查无网本机计划、同时唤醒、过期广播以及持锁补报 |
+| `py -3 -B android/tests/video/run.py --deps <依赖缓存目录>` | 五组画面和控制回归。涵盖静止帧恢复、中继、触点隔离、模板和颜色、共享镜像订阅、旋转、区域截图、触摸时间和应用操作 |
+| `py -3 -B android/tests/relay/run.py` 与 `py -3 -B tests/standby_test.py` | TURN 端口、TLS 身份和四项待机证据判读测试 |
+| 在 server 目录执行 `go test -mod=readonly -count=1 ./...`、`go vet -mod=readonly ./...` | 全套通过，含 8 项自动化测试。覆盖授权和入口隔离、领取与撤销、信令、去重、历史、重启、过期和容量 |
+| `node --test web/web.test.mjs` | 34 项通过，包括设备状态和自动化入口可用性 |
+| `py -3 -B tests/web_e2e.py --automation` | 真实 Go 进程与浏览器。通过待机撤销和再提交、远控期间停止流程并维持视频、手机离线后读图和撤权关闭记录 |
+| `tests/web_e2e.py` 其他场景 | 配对、回环直连、UDP 和 TCP 中继、静止画面恢复、模拟关机均通过 |
+
+当时的 APK 为 `dev.lowlatency.remote` 0.4.0（20），arm64-v8a，v3 签名校验通过，开发签名与仓库此前 APK 一致。APK 的 SHA-256 为 `d291fae17e1078d6b949a7f0d508dcaaf4f7f3d7b1c2c3d523dbd36f224904a1`。[Linux amd64 协调程序](../server/bin/rc-signaling-linux-amd64) 的 SHA-256 为 `9597faaeda8184bc12abc011adeef61d1a72ad209bf12f85163d07f39f98cdbd`，已核对交叉编译目标。
+
+本地开发回归阶段没有操作手机。后续独立包真机验证见上节。尚未执行生产部署、nginx 配置实机检查、拔线耗电或公网跨网验收。具体步骤见[自动化说明](AUTOMATION.md)。
+
 ## 公网端到端验收
 
 ### 0.3.16 网页设备状态

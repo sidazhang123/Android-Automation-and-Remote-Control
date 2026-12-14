@@ -68,7 +68,14 @@ ALARM_FIXTURES = {
     "dev/lowlatency/remote/MainActivity.java": """package dev.lowlatency.remote; class MainActivity {}""",
     "dev/lowlatency/remote/AgentService.java": """package dev.lowlatency.remote; import android.content.*;
         class AgentService {
-            static final String CHANNEL="remote"; static int wakes;
+            static final String CHANNEL="remote"; static int wakes,automations; static boolean ready;
+            static boolean localTaskReady(Context c){return ready;}
+            static int flushes;
+            static void retryReports(Context c){
+                if(android.os.PowerManager.WakeLock.held<=0)throw new AssertionError("flush without CPU lock");
+                flushes++;
+            }
+            static void startPendingAutomation(Context c,long t,long r,boolean pull){if(ServicePreferences.standbyRevision(c)==r&&allowed(c))automations++;}
             static boolean allowed(Context c){return c.device.getBoolean("enabled",false);}
             static void disable(Context c){ServicePreferences.runtime(c,false); StandbyAlarm.cancel(c); StandbyAlarm.reportStop(c);}
             static void fastWindowExpired(Context c,long ticket){throw new AssertionError();}
@@ -77,8 +84,8 @@ ALARM_FIXTURES = {
     "dev/lowlatency/remote/Enrollment.java": """package dev.lowlatency.remote; import android.content.*; import java.io.*;
         class Enrollment {
             static String last; static long revision; static int calls; static boolean pending,offline;
-            static boolean standbyEvent(Context c,String event,long rev)throws IOException{
-                last=event;revision=rev;calls++;if(offline)throw new IOException();return pending;
+            static boolean automation; static int standbyEvent(Context c,String event,long rev)throws IOException{
+                last=event;revision=rev;calls++;if(offline)throw new IOException();return (pending?1:0)|(automation?2:0);
             }
         }""",
 }

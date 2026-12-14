@@ -1,3 +1,4 @@
+// 协调服务启动、路由和共同的身份来源检查。设备同步与浏览器自动化接口沿用入口隔离。
 package main
 
 import (
@@ -327,6 +328,10 @@ func (a *app) transportHandler(deviceSocket bool) http.Handler {
 	mux.HandleFunc("POST /api/device/pairing", a.deviceAction)
 	mux.HandleFunc("POST /api/device/revoke", a.deviceAction)
 	mux.HandleFunc("POST /api/device/wake-check", a.deviceWakeCheck)
+	mux.HandleFunc("POST /api/device/automation/sync", a.deviceAutomationSync)
+	mux.HandleFunc("GET /api/automation", a.viewAutomation)
+	mux.HandleFunc("GET /api/automation/images/{id}", a.viewAutomationImage)
+	mux.HandleFunc("POST /api/automation/commands", a.automationCommand)
 	mux.HandleFunc("POST /api/wake", a.wakeRequest)
 	mux.HandleFunc("GET /api/wake-push-key", a.wakePushKey)
 	mux.HandleFunc("POST /api/wake-push", a.wakePushSubscription)
@@ -353,13 +358,20 @@ func (a *app) transportHandler(deviceSocket bool) http.Handler {
 				fault(w, 403, "invalid_origin")
 				return
 			}
-			if r.Method == "POST" && (r.URL.Path == "/api/pair" || r.URL.Path == "/api/wake" || r.URL.Path == "/api/wake-push") && r.Header.Get("Origin") != expected {
+			if r.Method == "POST" && (r.URL.Path == "/api/pair" || r.URL.Path == "/api/wake" || r.URL.Path == "/api/wake-push" || r.URL.Path == "/api/automation/commands") && r.Header.Get("Origin") != expected {
 				fault(w, 403, "invalid_origin")
 				return
 			}
 			if r.Method == "POST" {
 				host, _, _ := net.SplitHostPort(r.RemoteAddr)
 				limit := 30
+				if r.URL.Path == "/api/automation/commands" {
+					limit = 90
+				}
+				if r.URL.Path == "/api/device/automation/sync" {
+					// 短流程可能逐步上报。按批次另设图片和存储预算。
+					limit = 120
+				}
 				sensitive := r.URL.Path == "/api/device/enroll" || r.URL.Path == "/api/pair"
 				if sensitive {
 					limit = 8

@@ -11,12 +11,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
-/** Invoked only after an authenticated control session has been accepted by the device. */
+/** 仅由已授权远控及已启用的本机自动化调用。两者共享一次串行的唤屏准备。 */
 public final class WakeGate {
     private WakeGate() {}
     private static final AtomicInteger counter = new AtomicInteger();
     static final class Request {
         final Context app;
+        final boolean automation;
         final boolean diagnostic;
         final int attempt = counter.incrementAndGet();
         final long deadline = SystemClock.elapsedRealtime() + 18_000;
@@ -25,7 +26,8 @@ public final class WakeGate {
         volatile boolean dismissRequested;
         volatile String callback = "none";
         volatile String result = "wake_timeout";
-        Request(Context context) {
+        Request(Context context,boolean automation) {
+            this.automation=automation;
             app=context.getApplicationContext();
             diagnostic=Store.prefs(app).getBoolean("iceDiagnostics",IceDiagnostics.localTest(app));
         }
@@ -45,13 +47,24 @@ public final class WakeGate {
         long remaining() { return Math.max(0, deadline-SystemClock.elapsedRealtime()); }
     }
     static volatile Request pending;
-    static void cancel() { Request r = pending; if (r != null) r.finish("wake_failed"); }
+    static void cancel() { Request r = pending; if (r != null&&!r.automation) r.finish("wake_failed"); }
+    private static final java.util.concurrent.locks.ReentrantLock prepareLock=new java.util.concurrent.locks.ReentrantLock();
+    /** 远控准备可由当前信令的结束消息取消。 */
+    public static void prepare(Context c)throws Exception { prepare(c,false); }
+    /** 自动化准备由本次工作线程的中断取消，不受无关的网络断线影响。 */
+    static void prepareAutomation(Context c)throws Exception { prepare(c,true); }
+    /** 唤屏动作短暂互斥，准备之后两类使用者可以同时操作。 */
+    private static void prepare(Context c,boolean automation)throws Exception {
+        prepareLock.lockInterruptibly();
+        try { prepareLocked(c,automation); }
+        finally { prepareLock.unlock(); }
+    }
     @SuppressWarnings("deprecation")
-    public static void prepare(Context context) throws Exception {
+    private static void prepareLocked(Context context,boolean automation) throws Exception {
         Context app = context.getApplicationContext();
         PowerManager power = app.getSystemService(PowerManager.class);
         KeyguardManager lock = app.getSystemService(KeyguardManager.class);
-        Request r = new Request(app);
+        Request r = new Request(app,automation);
         r.trace("start","pending");
         if (power.isInteractive() && !lock.isKeyguardLocked()) {r.trace("verify","already_interactive_unlocked");return;}
         if (Looper.myLooper() == Looper.getMainLooper()) {r.trace("verify","wake_failed");throw new IllegalStateException("wake_failed");}
@@ -86,6 +99,7 @@ public final class WakeGate {
             r.trace("verify","local_unlock_required".equals(code)||"wake_timeout".equals(code)?code:"wake_failed");
             throw e;
         } finally {
+            r.finish("wake_failed");
             synchronized (WakeGate.class) { if (pending == r) pending = null; }
             if (light.isHeld()) light.release();
         }

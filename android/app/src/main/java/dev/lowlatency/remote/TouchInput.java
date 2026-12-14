@@ -9,25 +9,21 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import org.json.JSONObject;
 import java.lang.reflect.Method;
-import java.util.LinkedHashMap;
-import java.util.Map;
+import java.util.List;
 
-/** Tracks all active contacts on the physical display. Owned by the local root Binder. */
+/** 把本机多会话的触点映射为一条 Android 输入流，在物理旋转前后拒绝过期坐标。 */
 final class TouchInput {
     private Object input;
     private Method inject;
     private long downTime;
-    private int lastGeneration = -1;
-    private static final class Finger {
-        final int slot;
-        float x,y;
-        long seq;
-        Finger(int slot) { this.slot = slot; }
-    }
-    private final LinkedHashMap<Integer,Finger> fingers = new LinkedHashMap<>();
-    boolean hasActiveContacts() { return !fingers.isEmpty(); }
+    private final ContactSet contacts = new ContactSet(this::motion);
+    private int width, height, rotation;
 
-    private void send(InputEvent event) throws Exception {
+    /** 有任一来源按下时不进行无关的镜像重建。 */
+    boolean hasActiveContacts() { return contacts.active(); }
+
+    /** 缓存系统输入接口，系统拒绝时向调用者报告。 */
+    private synchronized void send(InputEvent event) throws Exception {
         if (inject == null) {
             Class<?> api;
             try { api = Class.forName("android.hardware.input.InputManagerGlobal"); }
@@ -37,7 +33,8 @@ final class TouchInput {
         }
         if (!(boolean)inject.invoke(input,event,0)) throw new IllegalStateException("Input was declined by Android");
     }
-    void key(String key) throws Exception {
+    /** 仅接受已声明的按键，成对发送按下和释放。 */
+    synchronized void key(String key) throws Exception {
         int code;
         switch (key) {
             case "BACK": code=KeyEvent.KEYCODE_BACK; break;
@@ -51,62 +48,72 @@ final class TouchInput {
         send(new KeyEvent(now,now,KeyEvent.ACTION_DOWN,code,0,0,KeyCharacterMap.VIRTUAL_KEYBOARD,0,0,InputDevice.SOURCE_KEYBOARD));
         send(new KeyEvent(now,SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,code,0,0,KeyCharacterMap.VIRTUAL_KEYBOARD,0,0,InputDevice.SOURCE_KEYBOARD));
     }
-    boolean text(String value) throws Exception {
+    /** 对键盘无法表示的字符返回 false，由上层提示配置文字输入。 */
+    synchronized boolean text(String value) throws Exception {
         if (value.length() > 4096) throw new IllegalArgumentException("Text too long");
         KeyEvent[] events = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(value.toCharArray());
         if (events == null) return false;
         for (KeyEvent event : events) send(event);
         return true;
     }
-    void reset() {
-        if (!fingers.isEmpty()) try { motion(MotionEvent.ACTION_CANCEL); } catch (Exception ignored) {}
-        fingers.clear();
-        lastGeneration = -1;
+    /** 助手退出时取消所有触摸。 */
+    void reset() { contacts.reset(); }
+
+    /** 只清理目标会话。 */
+    void cancel(int owner) { contacts.cancel(owner); }
+
+    /** 实际旋转使各方坐标失效，同等尺寸下的画质调整不影响触点。 */
+    void geometry(Point size, int angle) {
+        if (width==size.x && height==size.y && rotation==angle) return;
+        reset();
+        width=size.x; height=size.y; rotation=angle;
     }
-    void update(JSONObject m, Point size) throws Exception {
+
+    /** 验证归一化坐标、显示尺寸与旋转，再交由共用触点表分配物理槽。 */
+    void update(int owner, JSONObject m, Point size, int angle) throws Exception {
         String action = m.getString("action");
-        if ("cancel".equals(action)) { reset(); return; }
-        int gen = m.getInt("generation");
-        if (gen != lastGeneration) { reset(); lastGeneration = gen; }
-        int token = m.getInt("pointerId");
+        if ("cancel".equals(action)) { cancel(owner); return; }
+        geometry(size,angle);
+        if (width!=m.getInt("screenWidth") || height!=m.getInt("screenHeight") || rotation!=m.getInt("screenRotation"))
+            throw new IllegalArgumentException("屏幕已旋转，请重新操作");
         double x=m.getDouble("x"), y=m.getDouble("y");
         if (!Double.isFinite(x) || !Double.isFinite(y) || x<0 || x>1 || y<0 || y>1)
-            throw new IllegalArgumentException("Pointer outside display");
-        long seq=m.getLong("seq");
-        Finger finger = fingers.get(token);
-        if ("down".equals(action)) {
-            if (finger != null || fingers.size() >= 10) throw new IllegalArgumentException("Invalid contact");
-            int used = 0;
-            for (Finger f : fingers.values()) used |= 1 << f.slot;
-            finger = new Finger(Integer.numberOfTrailingZeros(~used));
-            if (fingers.isEmpty()) downTime=SystemClock.uptimeMillis();
-            fingers.put(token,finger);
-        } else if (finger == null || seq <= finger.seq) return;
-        finger.x=(float)x*Math.max(0,size.x-1); finger.y=(float)y*Math.max(0,size.y-1); finger.seq=seq;
-        int index=0;
-        for (int id : fingers.keySet()) { if (id==token) break; index++; }
-        int encoded;
-        switch(action) {
-            case "down": encoded=fingers.size()==1 ? MotionEvent.ACTION_DOWN : MotionEvent.ACTION_POINTER_DOWN | index << MotionEvent.ACTION_POINTER_INDEX_SHIFT; break;
-            case "move": encoded=MotionEvent.ACTION_MOVE; break;
-            case "up": encoded=fingers.size()==1 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_POINTER_UP | index << MotionEvent.ACTION_POINTER_INDEX_SHIFT; break;
-            default: throw new IllegalArgumentException("Unknown pointer action");
+            throw new IllegalArgumentException("触点超出屏幕");
+        ContactSet.Action kind;
+        switch (action) {
+            case "down": kind=ContactSet.Action.DOWN; break;
+            case "move": kind=ContactSet.Action.MOVE; break;
+            case "up": kind=ContactSet.Action.UP; break;
+            default: throw new IllegalArgumentException("未知触点事件");
         }
-        try { motion(encoded); }
-        catch (Exception ex) { reset(); throw ex; }
-        if ("up".equals(action)) fingers.remove(token);
+        contacts.update(owner,m.getInt("pointerId"),m.getInt("generation"),m.getLong("seq"),kind,
+            (float)x*Math.max(0,width-1),(float)y*Math.max(0,height-1));
     }
-    private void motion(int action) throws Exception {
+
+    /** 首指、次指和取消沿用同一按下时钟。单指取消时使用 Android 的取消标志。 */
+    private void motion(ContactSet.Action kind, List<ContactSet.Finger> fingers, int changed, boolean cancelled) throws Exception {
         int count=fingers.size(), index=0;
+        int action;
+        switch (kind) {
+            case DOWN:
+                if (count==1) downTime=SystemClock.uptimeMillis();
+                action=count==1 ? MotionEvent.ACTION_DOWN : MotionEvent.ACTION_POINTER_DOWN | changed << MotionEvent.ACTION_POINTER_INDEX_SHIFT;
+                break;
+            case UP:
+                action=count==1 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_POINTER_UP | changed << MotionEvent.ACTION_POINTER_INDEX_SHIFT;
+                break;
+            case MOVE: action=MotionEvent.ACTION_MOVE; break;
+            default: action=MotionEvent.ACTION_CANCEL;
+        }
         MotionEvent.PointerProperties[] prop=new MotionEvent.PointerProperties[count];
         MotionEvent.PointerCoords[] coord=new MotionEvent.PointerCoords[count];
-        for (Finger f : fingers.values()) {
+        for (ContactSet.Finger f : fingers) {
             MotionEvent.PointerProperties p=new MotionEvent.PointerProperties();
             p.id=f.slot; p.toolType=MotionEvent.TOOL_TYPE_FINGER; prop[index]=p;
             MotionEvent.PointerCoords c=new MotionEvent.PointerCoords();
             c.x=f.x; c.y=f.y; c.pressure=1; c.size=1; coord[index]=c; index++;
         }
-        MotionEvent event=MotionEvent.obtain(downTime,SystemClock.uptimeMillis(),action,count,prop,coord,0,0,1,1,0,0,InputDevice.SOURCE_TOUCHSCREEN,0);
+        MotionEvent event=MotionEvent.obtain(downTime,SystemClock.uptimeMillis(),action,count,prop,coord,0,0,1,1,0,0,InputDevice.SOURCE_TOUCHSCREEN,cancelled?MotionEvent.FLAG_CANCELED:0);
         try { send(event); } finally { event.recycle(); }
     }
 }

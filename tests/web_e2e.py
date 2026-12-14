@@ -37,7 +37,7 @@ async def wait_expression(page, expression, timeout=15):
     raise AssertionError(f"timed out: {expression}; session={diagnostic}")
 
 
-async def run(report_path=None, relay=False, relay_tcp=False, pairing=False, frame_recovery=False, shutdown=False):
+async def run(report_path=None, relay=False, relay_tcp=False, pairing=False, frame_recovery=False, shutdown=False, automation=False):
     with tempfile.TemporaryDirectory(prefix="rc-browser-test-") as temp, tempfile.TemporaryFile() as signaling_log:
         temp = Path(temp)
         exe = temp / ("coordinator.exe" if os.name == "nt" else "coordinator")
@@ -119,7 +119,10 @@ async def run(report_path=None, relay=False, relay_tcp=False, pairing=False, fra
                     ],
                 )
                 try:
-                    if pairing:
+                    if automation:
+                        from web_automation import verify_automation
+                        result = await verify_automation(browser, origin, enrollment)
+                    elif pairing:
                         from web_pairing import verify_profiles
 
                         result = await verify_profiles(
@@ -638,11 +641,14 @@ if __name__ == "__main__":
     )
     parser.add_argument("--frame-recovery", action="store_true", help="Exercise static startup, capture stalls and an interrupted Chrome media path")
     parser.add_argument("--shutdown", action="store_true", help="Exercise shutdown confirmation with a synthetic device that only records commands")
+    parser.add_argument("--automation", action="store_true", help="Verify automation controls with a temporary authorized test device")
     args = parser.parse_args()
+    if args.automation and (args.pairing or args.frame_recovery or args.shutdown or args.relay or args.relay_tcp):
+        parser.error("Choose one scenario per run")
     if args.pairing and (args.relay or args.relay_tcp):
         parser.error("Choose the pairing scenario or a relay scenario")
     if args.shutdown and (args.pairing or args.frame_recovery):
         parser.error("Choose one scenario per run")
     asyncio.run(
-        run(args.json, args.relay or args.relay_tcp, args.relay_tcp, args.pairing, args.frame_recovery, args.shutdown)
+        run(args.json, args.relay or args.relay_tcp, args.relay_tcp, args.pairing, args.frame_recovery, args.shutdown, args.automation)
     )

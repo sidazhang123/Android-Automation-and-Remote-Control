@@ -96,18 +96,18 @@ final class Enrollment {
         }
     }
     /** 每轮最多一次短 HTTPS：身份不完整或失效时先修复，正常时只读取待机请求。 */
-    static boolean standbyEvent(Context context,String event,long revision) throws Exception {
+    static int standbyEvent(Context context,String event,long revision) throws Exception {
         SharedPreferences preferences=Store.prefs(context);
         boolean check=event.equals("check");
         if(!preferences.contains("sealed")||preferences.getString("id","").isEmpty()){
             if(check)ensure(context,true);
-            return false;
+            return 0;
         }
         String token=DeviceKey.token(context);
         if(check&&preferences.getBoolean("standbyRepairIdentity",false)){
             recover(context,token,true);
             preferences.edit().remove("standbyRepairIdentity").apply();
-            return false;
+            return 0;
         }
         try {
             // Historical coordinators accept {} and ignore the query. They reject enter/stop
@@ -116,11 +116,13 @@ final class Enrollment {
             JSONObject body=new JSONObject();
             if(check)path+="?standby=check&revision="+revision;
             else body=Json.of("standby",event,"revision",revision);
-            return Http.post(origin(context),path,token,body,3500,true).getBoolean("pending");
+            JSONObject response=Http.post(origin(context),path,token,body,3500,true);
+            // 两个请求可以同时存在，单独的自动化命令不延长快速重连窗口。
+            return (response.getBoolean("pending")?1:0)|(response.optBoolean("automationPending")?2:0);
         } catch(Http.Status response) {
             if(response.code!=401)throw response;
             if(!event.equals("stop"))preferences.edit().putBoolean("standbyRepairIdentity",true).apply();
-            return false;
+            return 0;
         }
     }
     private Enrollment(){}

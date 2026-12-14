@@ -197,6 +197,7 @@ public class MainActivity extends Activity {
         String state=enabled?(s.optBoolean("deepStandby")?"省电待机 · 等待系统定时检查":
             running?"已请求启用 · 服务运行中":"已请求启用 · 等待服务启动"):(running?"已请求停止 · 正在退出":"服务已停止");
         state+="\n协调服务"+(online?"已连接":"未连接")+"  ·  "+(active?"控制会话进行中":"当前无控制会话");
+        if(s.optBoolean("automationRunning"))state+="\n正在执行自动化流程";
         if(enabled&&!online&&!s.optString("lastError","").isEmpty())state+="\n"+s.optString("lastError");
         String origin=currentOrigin();
         webAddress.setText(origin.isEmpty()?"请先在高级设置中填写服务地址":"在控制端浏览器打开此地址并输入配对码\n"+origin);
@@ -208,7 +209,7 @@ public class MainActivity extends Activity {
         }
         setPairingPrivacy(!advanced&&!active);
         boolean boot=AgentService.autoStartOnBoot(this);
-        stopHint.setText(boot?"停止会断开当前会话。下次开机将自动启用。":"停止会断开当前会话。下次开机保持停止。");
+        stopHint.setText(boot?"停止会断开会话并停止自动化。下次开机将自动启用。":"停止会断开会话并停止自动化。下次开机保持停止。");
         if(advanced&&rootButton.isEnabled()==checkingRoot.get())updateSettings();
         renew.setVisibility(enabled&&online?View.VISIBLE:View.GONE);
         if(advanced||active)return;
@@ -340,6 +341,7 @@ public class MainActivity extends Activity {
         message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         serviceButton=button(body,"启用远控",()->{if(AgentService.allowed(this)){AgentService.disable(this);forgetCode();render();}else enable();});
         stopHint=label(body,"",14);
+        ownerButton(body,"自动化流程",()->startActivity(new Intent(this,AutomationActivity.class)));
         button(body,"查看事件日志",()->showLog(true));
         toggle=button(body,"高级设置",()->setAdvanced(!advanced));buildAdvanced();
         logPage=ui.column();pages.addView(logPage);
