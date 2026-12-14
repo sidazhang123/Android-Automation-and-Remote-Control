@@ -1,4 +1,4 @@
-package dev.lowlatency.remote;
+package dev.lowlatency.remote.control;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Proxy;

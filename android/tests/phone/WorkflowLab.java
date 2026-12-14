@@ -1,5 +1,11 @@
 package dev.lowlatency.rclab;
 
+import dev.lowlatency.rclab.automation.TestPlans;
+import dev.lowlatency.rclab.device.ScreenController;
+import dev.lowlatency.rclab.engine.WorkflowProcess;
+import dev.lowlatency.rclab.engine.WorkflowTasks;
+import dev.lowlatency.rclab.workflows.DemoChecks;
+
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -32,21 +38,8 @@ public final class WorkflowLab {
         style.setTypeface(Typeface.DEFAULT_BOLD);
         style.setTextSize(px);
         WorkflowTasks.Timer timer=tasks.timer(10_000);
-        Bitmap expected=WorkflowDemo.template(style);
-        Bitmap before=render(hw,style,TestActivity.WAIT_COLOR,"等待点击、拖动和中文输入");
-        Bitmap after=render(hw,style,TestActivity.OK_COLOR,TestActivity.COMPLETE);
-        Bitmap wrong=render(hw,style,TestActivity.OK_COLOR,"三项交互测试通过".replace('三','二'));
-        ImageInspector vision=screen.vision();
-        try(WorkflowTasks.Task<Boolean> initial=tasks.async(()->vision.matchesSimilar(before,expected,null))){
-            if(initial.await(timer.remaining()))throw new AssertionError("初始图被判为完成");
-            boolean hit=WorkflowDemo.verify(vision,tasks,before,after,expected,timer);
-            boolean changed=WorkflowDemo.verify(vision,tasks,before,wrong,expected,timer);
-            boolean same=WorkflowDemo.verify(vision,tasks,after,after,expected,timer);
-            System.out.println("px="+px+" passed="+hit+" wrong="+changed+" unchanged="+same+" ms="+timer.elapsedMs());
-            if(!hit||changed||same)throw new AssertionError("示例图检不符合预期");
-        }finally{
-            before.recycle();after.recycle();wrong.recycle();expected.recycle();
-        }
+        DemoChecks.verify(style, screen.vision(), tasks, timer,
+            (color, label) -> render(hw, style, color, label));
     }
 
     /** 通过交叉栅栏检验实际并行度和超时后的任务退出。 */
@@ -109,7 +102,7 @@ public final class WorkflowLab {
             try(HardwareMatchingLab hw=new HardwareMatchingLab();
                 ScreenController screen=new ScreenController(context,()->true);
                 WorkflowTasks tasks=new WorkflowTasks(()->true)){
-                if(!(AutomationRegistry.find("workflow-demo") instanceof WorkflowDemo))throw new AssertionError("目录缺失");
+                if(!TestPlans.hasDemo())throw new AssertionError("目录缺失");
                 scheduling(tasks);
                 for(float px:new float[]{30,37.5f,41.25f,45,55})verify(hw,screen,tasks,px);
             }

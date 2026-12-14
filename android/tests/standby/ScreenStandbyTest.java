@@ -1,4 +1,4 @@
-package dev.lowlatency.remote;
+package dev.lowlatency.remote.device;
 
 import java.io.BufferedReader;
 import java.io.StringReader;

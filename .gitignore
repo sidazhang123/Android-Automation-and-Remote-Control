@@ -25,3 +25,4 @@ build/
 __pycache__/
 node_modules/
 .idea/
+/android/app/src/local/

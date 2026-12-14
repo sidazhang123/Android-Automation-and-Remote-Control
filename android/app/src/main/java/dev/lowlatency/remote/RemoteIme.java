@@ -46,7 +46,7 @@ public final class RemoteIme extends InputMethodService {
         }
         return Build.VERSION.SDK_INT >= 33 && RemoteTextService.submitToEditor(text);
     }
-    static boolean commit(String text, BooleanSupplier allowed) throws Exception {
+    public static boolean commit(String text, BooleanSupplier allowed) throws Exception {
         if (text.length() > 4096) throw new IllegalArgumentException("文字最多 4096 个 UTF-16 单元");
         if (active == null && (Build.VERSION.SDK_INT < 33 || !RemoteTextService.isConnected())) return false;
         if (Looper.myLooper() == Looper.getMainLooper()) return deliver(text, allowed);
@@ -60,7 +60,7 @@ public final class RemoteIme extends InputMethodService {
             request.cancel(false);
         }
     }
-    static String unavailableReason(Context context) {
+    public static String unavailableReason(Context context) {
         if ((Build.VERSION.SDK_INT >= 33 && RemoteTextService.isConnected()) || selected(context))
             return "未连接到可编辑的输入框，请在被控画面点选输入框后重试";
         if (Build.VERSION.SDK_INT >= 33)

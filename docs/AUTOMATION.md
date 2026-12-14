@@ -1,4 +1,4 @@
-# 手机自动化流程 · 0.4.2
+# 手机自动化流程 · 0.4.6
 
 流程随 Android App 编译，**手机决定启停、计划和执行**。网页可以手动启动内置流程、撤回未领取请求、停止当前流程和查看报告。协调服务只保存设备目录、待领命令和近期图文。设备断网仍能执行已有的本机计划。
 
@@ -7,7 +7,7 @@
 1. 更新[协调服务、网页及反向代理](../deploy/README.md)，再安装 [Android APK](../android/dist/app-debug.apk)。在手机上启用远控，允许通知，完成 Root 授权和[中文输入辅助配置](../android/README.md#初次使用)，用浏览器配对。
 2. 断开人工会话，在手机首页打开「自动化流程」，勾选「启用自动化」。默认关闭。开启后，持有本机有效配对授权的浏览器可手动运行目录中的任一流程。单个计划停用只影响计划触发。
 3. 点「流程编写示例 → 立即运行」。流程打开本机测试页，点击计数、拖动滑块、输入中文，并行核对结果条上的底色、成功文案和前后画面变化。通过后只提交结果条。原「本机交互测试」和仅读取一帧的「屏幕采集自检」仍可单独运行。
-4. 在网页设备行打开「自动化」，点一次运行查看文字和可放大的图片。手机离线时仍可查看已上传内容。远控中也可从工具面板进入，视频上的「停止自动化」只停止该次运行。
+4. 在网页点击设备下方的「自动化流程与记录」，选择一次运行查看文字和可放大的图片。「活动日志」也会合并已配对设备的近期结果。手机离线时仍可查看已上传内容。远控中也可从工具面板进入，视频上的「停止自动化」只停止该次运行。
 5. 验证跟随时，给交互测试新增一个即将到来的每日计划，再给屏幕采集自检新增「跟随」计划，选择交互测试成功后 0 分钟。离开管理页等待。**手机或网页点立即运行只执行单个流程**，不会带出后继。
 
 ## 三种计划共用一个队列
@@ -64,15 +64,19 @@ flowchart LR
 
 ## 新增一个 Java 模块
 
-在 [Java 源码目录](../android/app/src/main/java/dev/lowlatency/remote/) 新建类，实现 [AutomationModule](../android/app/src/main/java/dev/lowlatency/remote/AutomationModule.java)，在 [AutomationRegistry](../android/app/src/main/java/dev/lowlatency/remote/AutomationRegistry.java) 的列表中加入实例，重新构建 APK。标识须唯一且跨版本稳定，使用 1～96 个英文字母、数字、点、下划线或短横线。最多 64 个模块。名称、说明的 UTF-8 编码分别不超过 128 和 512 字节。实例复用，每次运行的变量留在方法内。
+在 [workflows 目录](../android/app/src/main/java/dev/lowlatency/remote/workflows/) 新建类，实现 [AutomationModule](../android/app/src/main/java/dev/lowlatency/remote/engine/AutomationModule.java)，在 [AutomationRegistry](../android/app/src/main/java/dev/lowlatency/remote/automation/AutomationRegistry.java) 中导入新类并在列表中加入实例，重新构建 APK。标识须唯一且跨版本稳定，使用 1～96 个英文字母、数字、点、下划线或短横线。最多 64 个模块。名称、说明的 UTF-8 编码分别不超过 128 和 512 字节。实例复用，每次运行的变量留在方法内。
 
 ```java
-package dev.lowlatency.remote;
+package dev.lowlatency.remote.workflows;
+
+import dev.lowlatency.remote.engine.AutomationContext;
+import dev.lowlatency.remote.engine.AutomationModule;
+import dev.lowlatency.remote.engine.AutomationResult;
 
 import android.graphics.Bitmap;
 
 /** 只报告测试页色块是否匹配，不提交屏幕。 */
-final class ColorCheck implements AutomationModule {
+public final class ColorCheck implements AutomationModule {
     public String id() { return "color-check"; }
     public String name() { return "颜色自检"; }
     public String description() { return "检查预先打开的测试页中心是否为指定颜色"; }
@@ -92,22 +96,24 @@ final class ColorCheck implements AutomationModule {
 }
 ```
 
-建议从带步骤注释的 [WorkflowDemo.java](../android/app/src/main/java/dev/lowlatency/remote/WorkflowDemo.java) 复制模块骨架。保留总预算、取消检查和位图回收，把打开本机测试页、读取控件和画出成功文案的部分换成实际业务的定位与模板。也可以参考更短的[本机交互测试](../android/app/src/main/java/dev/lowlatency/remote/DemoWorkflow.java) 和 [屏幕采集自检](../android/app/src/main/java/dev/lowlatency/remote/FrameCheckWorkflow.java)。
+建议从带步骤注释的 [WorkflowDemo.java](../android/app/src/main/java/dev/lowlatency/remote/workflows/WorkflowDemo.java) 复制模块骨架。保留总预算、取消检查和位图回收，把打开本机测试页、读取控件和画出成功文案的部分换成实际业务的定位与模板。也可以参考更短的[本机交互测试](../android/app/src/main/java/dev/lowlatency/remote/workflows/DemoWorkflow.java) 和 [屏幕采集自检](../android/app/src/main/java/dev/lowlatency/remote/workflows/FrameCheckWorkflow.java)。
 
 | 公共入口 | 使用约定 |
 | --- | --- |
 | `ctx.check()`、`ctx.waitFor(ms)` | 长循环主动检查取消，等待可中断。让中断向外传播，禁止在运行结束后保留控制器或启动游离线程 |
-| `ctx.tasks()` | 当前运行独享的 [WorkflowTasks](../android/app/src/main/java/dev/lowlatency/remote/WorkflowTasks.java)，提供计时、条件等待、异步、并行和直接子进程管理 |
-| `ctx.screen()`、`ctx.input()` | 同一个 [ScreenController](../android/app/src/main/java/dev/lowlatency/remote/ScreenController.java)。支持 tap、longPress、drag、swipe、gesture、text、key、apps、launch、closeApp |
+| `ctx.tasks()` | 当前运行独享的 [WorkflowTasks](../android/app/src/main/java/dev/lowlatency/remote/engine/WorkflowTasks.java)，提供计时、条件等待、异步、并行和直接子进程管理 |
+| `ctx.screen()`、`ctx.input()` | 同一个 [ScreenController](../android/app/src/main/java/dev/lowlatency/remote/device/ScreenController.java)。支持 tap、longPress、drag、swipe、gesture、text、key、apps、launch、closeApp |
 | `screen.reference(w,h)` | 默认以当前方向左上角为原点，坐标 0～1。参考图坐标按末像素 w−1、h−1 换算。多点手势每行是 [x1,y1,x2,y2] |
 | `screen.capture()`、`screen.capture(rect)`、`ctx.template(R.raw.name)` | 获取整帧、截图像素矩形或原像素模板。模板放在 res/raw。矩形不含右、下边界。调用者负责 recycle |
-| `ctx.vision()` | [ImageInspector](../android/app/src/main/java/dev/lowlatency/remote/ImageInspector.java) 提供取色、颜色容差、逐像素模板匹配和区域变化检测。findTemplate 未命中返回 null，waitForColor、waitForTemplate、waitUntilGone、waitForChange 超时抛 TimeoutException |
+| `ctx.vision()` | [ImageInspector](../android/app/src/main/java/dev/lowlatency/remote/device/ImageInspector.java) 提供取色、颜色容差、逐像素模板匹配和区域变化检测。findTemplate 未命中返回 null，waitForColor、waitForTemplate、waitUntilGone、waitForChange 超时抛 TimeoutException |
 | `ctx.vision().matchesSimilar(frame, template, rect)`、`waitForSimilar(template, rect, timeoutMs)` | 对比单个文字块或图标，支持轻度字号变化、缩放及 JPEG 压缩。前者返回布尔值，后者复用模板特征并在超时后抛出 TimeoutException。[调用示例和实测](IMAGE-MATCHING.md) |
 | `ctx.report(文字, 进度)`、`ctx.reportImage(文字, bitmap)` | 进度 0～100，可省略。只有显式传入的图片才会上报。先裁掉敏感内容，调用结束后自行回收位图 |
 
-[PowerCoordinator](../android/app/src/main/java/dev/lowlatency/remote/PowerCoordinator.java) 管理单调时钟、CPU 锁和运行器。[AutomationRunner](../android/app/src/main/java/dev/lowlatency/remote/AutomationRunner.java) 处理唤屏、无凭据解锁、开始和结束提示、超时和资源回收。模块无需自行拉起前台服务、持锁或创建录屏会话。
+[PowerCoordinator](../android/app/src/main/java/dev/lowlatency/remote/automation/PowerCoordinator.java) 管理单调时钟、CPU 锁和运行器。[AutomationRunner](../android/app/src/main/java/dev/lowlatency/remote/automation/AutomationRunner.java) 处理唤屏、无凭据解锁、开始和结束提示、超时和资源回收。模块无需自行拉起前台服务、持锁或创建录屏会话。
 
-[ScreenCaptureService](../android/app/src/main/java/dev/lowlatency/remote/ScreenCaptureService.java) 让远控编码器和自动化订阅同一个 Root 镜像。流程运行期间保持采集分辨率，远控画质可单独调整。结束任一方只释放自己的订阅和触点。人工和流程都能输入，同屏触点可能组成多指手势，焦点也可能被改变。模块应在关键步骤前重新检查画面。框架提供实时帧和截图，未包含 OCR、视频文件录制或业务流程。
+[ScreenCaptureService](../android/app/src/main/java/dev/lowlatency/remote/device/ScreenCaptureService.java) 让远控编码器和自动化订阅同一个 Root 镜像。流程运行期间保持采集分辨率，远控画质可单独调整。结束任一方只释放自己的订阅和触点。人工和流程都能输入，同屏触点可能组成多指手势，焦点也可能被改变。模块应在关键步骤前重新检查画面。框架提供实时帧和截图。
+
+本轮任务可用 `ctx.foreground(packageName)` 只读检查前台。返回 1 表示目标在前台，0 表示其他应用在前台，−1 表示暂时无法确认。只有流程工作线程可用 `ctx.completeSuccess(message, jpeg)` 将已确认的成功和原始 JPEG 一起提交。图片长边最多 1920 像素，最大 300 KiB。成功只登记一次，之后的清理仍需响应停止。运行器释放屏幕和子任务后才会让下一个流程启动。
 
 ## 在单次运行内安排工作
 
@@ -119,7 +125,7 @@ final class ColorCheck implements AutomationModule {
 | `tasks.waitUntil(5000, 100, condition)` | 立即检查一次，未满足时每隔 100 毫秒再检查，最多 5 秒。条件本身应快速返回。单纯暂停用 `ctx.waitFor(ms)` |
 | `tasks.async(callable)` | 返回 Task。可用 `isDone()` 查询、`await(ms)` 收取结果或 `cancel()` 撤销。等待超时会撤销此任务。使用 try-with-resources 使提前返回也能安全回收 |
 | `tasks.parallel(ms, a, b, …)` | 分支共享一个时限。按提交顺序返回同类型结果，任一分支抛异常时取消其余分支。返回 false 是正常结果，调用者自行判断 |
-| `tasks.startProcess(absolutePath, args…)` | 返回 [WorkflowProcess](../android/app/src/main/java/dev/lowlatency/remote/WorkflowProcess.java)，支持 `isAlive()`、`await(ms)` 获取退出码和 `close()`。标准输入输出丢弃，工具使用当前进程权限。示例用 /system/bin/true 自检 |
+| `tasks.startProcess(absolutePath, args…)` | 返回 [WorkflowProcess](../android/app/src/main/java/dev/lowlatency/remote/engine/WorkflowProcess.java)，支持 `isAlive()`、`await(ms)` 获取退出码和 `close()`。标准输入输出丢弃，工具使用当前进程权限。示例用 /system/bin/true 自检 |
 
 ```java
 // 在 run(ctx) 中复用已取得的 frame、template、region。它们的生命周期应覆盖所有子任务。

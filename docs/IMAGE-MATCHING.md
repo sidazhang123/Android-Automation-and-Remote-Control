@@ -4,7 +4,7 @@
 
 ## 在自动化模块中选择接口
 
-| 目标 | [ImageInspector](../android/app/src/main/java/dev/lowlatency/remote/ImageInspector.java) 调用 | 返回值 |
+| 目标 | [ImageInspector](../android/app/src/main/java/dev/lowlatency/remote/device/ImageInspector.java) 调用 | 返回值 |
 | --- | --- | --- |
 | 查找位置，像素尺寸固定，要求颜色或透明通配 | `findTemplate(frame, template, region, tolerance)` | 首个命中的 Rect 或 null |
 | 已知一个字段或图标的大致区域，允许字号、缩放或压缩变化 | `matchesSimilar(frame, template, region)` | 整个区域内容是否相符 |
@@ -32,7 +32,7 @@ try {
 - 调研了 [Airtest 多尺度搜索](https://airtest.readthedocs.io/en/latest/_modules/airtest/aircv/multiscale_template_matching.html)。这里给定单个目标区域，直接按行和局部字块的前景范围换算尺度，避免为每个缩放比例都生成整张位图。字号变化可能让字符重新排布，因此分割只选双方均存在的投影空隙。
 - 参考 [Leptonica 字符分类器的窗口 Hausdorff 检验](https://github.com/DanBloomberg/leptonica/blob/master/src/jbclass.c)，把每个字块的强笔画像素中心映射到另一张图，在局部 3 × 3 邻域寻找笔画支持，再交换方向检查。这样增笔、少笔都能单独否决匹配。结合相对行高、行宽及笔画的横向分布，降低拉伸后 `0` 和 `O` 重合的风险。
 - 极小字符可能只有一像素间隙。参考 [Tesseract 字符归一化](https://tesseract-ocr.github.io/docs/das_tutorial2016/3CharacterClassifiers.pdf#page=24) 和 [OpenCV 归一化互相关](https://docs.opencv.org/4.x/df/dfb/group__imgproc__object.html)，等尺寸的小字直接检查灰度，尺寸变化时以笔画重心对齐，再把灰度分摊到 8 × 8 网格。相关性阈值 0.915 用开发样本校准。
-- [SimilarPattern.java](../android/app/src/main/java/dev/lowlatency/remote/SimilarPattern.java) 用 Java 实现上述检查，没有打包识别库或 OCR 模型。它按轮廓判断相似性，无法输出文本。纯色、过低对比度或没有足够清晰笔画的区域可能直接返回 false。照片、渐变、跨字体、旋转和大幅换行未经验证。需要识别细微颜色、笔画粗细或透明通配时沿用精确接口。金额等关键操作建议再核实业务状态。
+- [SimilarPattern.java](../android/app/src/main/java/dev/lowlatency/remote/device/SimilarPattern.java) 用 Java 实现上述检查，没有打包识别库或 OCR 模型。它按轮廓判断相似性，无法输出文本。纯色、过低对比度或没有足够清晰笔画的区域可能直接返回 false。照片、渐变、跨字体、旋转和大幅换行未经验证。需要识别细微颜色、笔画粗细或透明通配时沿用精确接口。金额等关键操作建议再核实业务状态。
 
 ## 对照条件
 

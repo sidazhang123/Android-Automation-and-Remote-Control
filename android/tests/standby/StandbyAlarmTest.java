@@ -1,4 +1,6 @@
-package dev.lowlatency.remote;
+package dev.lowlatency.remote.control;
+
+import dev.lowlatency.remote.common.Enrollment;
 
 import android.app.AlarmManager;
 import android.content.BroadcastReceiver;

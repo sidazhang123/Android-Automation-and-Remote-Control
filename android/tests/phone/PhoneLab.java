@@ -1,5 +1,13 @@
 package dev.lowlatency.rclab;
 
+import dev.lowlatency.rclab.automation.AutomationActivity;
+import dev.lowlatency.rclab.automation.TestPlans;
+import dev.lowlatency.rclab.control.AgentService;
+import dev.lowlatency.rclab.device.RootBridge;
+import dev.lowlatency.rclab.engine.AutomationContext;
+import dev.lowlatency.rclab.engine.AutomationModule;
+import dev.lowlatency.rclab.engine.AutomationResult;
+
 import android.app.Activity;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -46,7 +54,7 @@ public final class PhoneLab extends Activity {
     @Override protected void onResume(){super.onResume();visible.set(true);}
 
     /** 内置的跟随测试仅报告公开信息。 */
-    static final class Follow implements AutomationModule {
+    public static final class Follow implements AutomationModule {
         public String id(){return "lab-follow";}
         public String name(){return "跟随验证";}
         public String description(){return "读取一帧，验证跟随及按实例停止";}
@@ -71,24 +79,22 @@ public final class PhoneLab extends Activity {
                 }).start();
             } else if("init".equals(mode)){
                 AgentService.enable(this);
-                AutomationScheduler.setEnabled(this,true);
+                TestPlans.enable(this);
                 AgentService.automationChanged(this);
                 info("ENABLED");
             } else if("boot".equals(mode)){
                 AgentService.setAutoStartOnBoot(this,true);
-                AutomationScheduler.put(this,new AutomationPlan("boot","frame-check",true,"boot",6,7,"",false));
-                AutomationScheduler.put(this,new AutomationPlan("follow","lab-follow",true,"after",0,0,"frame-check",false));
+                TestPlans.boot(this);
                 AgentService.automationChanged(this);
                 info("BOOT ready");
             } else if("daily".equals(mode)){
                 LocalTime next=LocalTime.now().plusSeconds(90);
                 int when=next.getHour()*60+next.getMinute();
-                AutomationScheduler.put(this,new AutomationPlan("daily","frame-check",true,"daily",when,when,"",false));
-                AutomationScheduler.put(this,new AutomationPlan("follow","lab-follow",true,"after",1,1,"frame-check",false));
+                String time=TestPlans.daily(this,when);
                 AgentService.automationChanged(this);
-                info("DAILY "+AutomationPlan.hhmm(when));
+                info("DAILY "+time);
             } else if("demo".equals(mode)||"frame".equals(mode)){
-                AutomationScheduler.enqueuePhone(this,"demo".equals(mode)?"interaction-demo":"frame-check");
+                TestPlans.enqueue(this,"demo".equals(mode)?"interaction-demo":"frame-check");
                 AgentService.automationChanged(this);
             } else if("ui".equals(mode)){
                 startActivity(new android.content.Intent(this,AutomationActivity.class));

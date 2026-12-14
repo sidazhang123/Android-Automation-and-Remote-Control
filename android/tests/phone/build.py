@@ -26,8 +26,10 @@ def build():
         for kind in ("aidl", "java"):
             pkg = src / kind / "dev/lowlatency"
             (pkg / "remote").rename(pkg / "rclab")
-        for java in HERE.glob("*.java"):
-            shutil.copyfile(java, src / "java/dev/lowlatency/rclab" / java.name)
+        for java in HERE.rglob("*.java"):
+            target = src / "java/dev/lowlatency/rclab" / java.relative_to(HERE)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(java, target)
         for file in src.rglob("*"):
             if file.suffix not in (".java", ".xml", ".aidl"):
                 continue
@@ -35,7 +37,7 @@ def build():
             if file.name == "app_name.xml":
                 text = text.replace(">rc<",">RC 真机测试<")
             if file.name == "AutomationRegistry.java":
-                text = text.replace("new FrameCheckWorkflow()", "new FrameCheckWorkflow(),new PhoneLab.Follow()")
+                text = text.replace("new FrameCheckWorkflow()", "new FrameCheckWorkflow(),new dev.lowlatency.rclab.PhoneLab.Follow()")
             file.write_text(text, encoding="utf-8")
         ET.register_namespace("android", NS[1:-1])
         manifest = ET.parse(src / "AndroidManifest.xml")

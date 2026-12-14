@@ -1,4 +1,6 @@
-package dev.lowlatency.remote;
+package dev.lowlatency.remote.control;
+
+import dev.lowlatency.remote.common.Store;
 
 import android.content.Context;
 import android.content.SharedPreferences;

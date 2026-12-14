@@ -65,8 +65,8 @@ ALARM_FIXTURES = {
             public Builder addAction(int v,String s,PendingIntent p){return this;}
             public Notification build(){return new Notification();}
         }}""",
-    "dev/lowlatency/remote/MainActivity.java": """package dev.lowlatency.remote; class MainActivity {}""",
-    "dev/lowlatency/remote/AgentService.java": """package dev.lowlatency.remote; import android.content.*;
+    "dev/lowlatency/remote/MainActivity.java": """package dev.lowlatency.remote; public class MainActivity {}""",
+    "dev/lowlatency/remote/control/AgentService.java": """package dev.lowlatency.remote.control; import android.content.*;
         class AgentService {
             static final String CHANNEL="remote"; static int wakes,automations; static boolean ready;
             static boolean localTaskReady(Context c){return ready;}
@@ -81,10 +81,10 @@ ALARM_FIXTURES = {
             static void fastWindowExpired(Context c,long ticket){throw new AssertionError();}
             static void startPendingWake(Context c,long t,long r){if(ServicePreferences.standbyRevision(c)==r&&allowed(c))wakes++;}
         }""",
-    "dev/lowlatency/remote/Enrollment.java": """package dev.lowlatency.remote; import android.content.*; import java.io.*;
-        class Enrollment {
-            static String last; static long revision; static int calls; static boolean pending,offline;
-            static boolean automation; static int standbyEvent(Context c,String event,long rev)throws IOException{
+    "dev/lowlatency/remote/common/Enrollment.java": """package dev.lowlatency.remote.common; import android.content.*; import java.io.*;
+        public class Enrollment {
+            public static String last; public static long revision; public static int calls; public static boolean pending,offline;
+            public static boolean automation; public static int standbyEvent(Context c,String event,long rev)throws IOException{
                 last=event;revision=rev;calls++;if(offline)throw new IOException();return (pending?1:0)|(automation?2:0);
             }
         }""",

@@ -1,12 +1,39 @@
-/* 自动化弹窗与画面状态条，仅使用控制台现有配色和原生对话框。 */
+/* 自动化主入口、运行摘要、图文详情和画面状态条。使用控制台的主色和原生对话框。 */
 #devices .device-row > button:first-child:not(:has(+ .wake-action)) { grid-column:1/-1; }
-#devices .device-row .device-detail { align-self:center; grid-column:1; }
-#devices .device-row .automation-link {
-  width:auto; min-height:36px; grid-column:2; align-items:center; align-self:center;
-  color:var(--accent); background:var(--tint); border-color:transparent; font-size:.88rem; padding:5px 12px;
+#devices .device-row .automation-link, #automation-open {
+  display:flex; align-items:center; justify-content:center; text-align:center;
+  width:100%; min-height:52px; padding:10px 12px; font-size:1.0625rem; font-weight:650;
 }
-#devices .automation-link:hover:enabled { border-color:var(--accent); }
-#automation-open { width:100%; margin:0 0 12px; color:var(--accent); }
+#devices .device-row .automation-link { grid-column:1/-1; margin-top:6px; }
+#devices .device-row + .device-row { margin-top:20px; }
+#automation-open { margin:0 0 16px; }
+
+/* 一整行对应一次运行，时间与其他活动对齐。窄屏把时间和跳转提示放在同一行。 */
+#activity-log li.activity-result { display:block; padding:0; }
+.activity-run {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:4px 12px; align-items:baseline;
+  width:100%; padding:12px 8px; text-align:left; border:0; border-radius:0;
+  background:transparent; overflow-wrap:anywhere;
+}
+.activity-run:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.activity-run-content {
+  min-width:0; display:grid; grid-template-columns:minmax(0,1fr) auto;
+  gap:4px 8px; align-items:baseline;
+}
+.activity-run-content strong { font-weight:650; }
+.activity-run-text,.activity-run-meta { grid-column:1/-1; }
+.activity-run-text { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+.activity-run-meta { color:var(--muted); font-size:.8125rem; }
+.activity-run-link { color:var(--accent); font-size:.875rem; font-weight:600; }
+.activity-run-link::after {
+  content:""; display:inline-block; width:6px; height:6px; border:solid currentColor;
+  border-width:1.5px 1.5px 0 0; transform:rotate(45deg); margin:0 3px 2px 5px;
+}
+@media (max-width:960px), (hover:none) and (pointer:coarse) {
+  .activity-run { grid-template-columns:1fr auto; row-gap:6px; padding-inline:0; }
+  .activity-run-link { grid-column:2; grid-row:1; }
+  .activity-run-content { grid-column:1/-1; }
+}
 #automation-live:not([hidden]) {
   position:absolute; z-index:2; bottom:max(12px,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%);
   display:flex; gap:10px; align-items:center; padding:5px 6px 5px 14px;
@@ -33,7 +60,8 @@
 #automation-launch .row { margin:6px 0; }
 #automation-description { margin-bottom:4px; }
 #automation-message:not(:empty) { margin-top:8px; font-size:.9rem; color:var(--accent); }
-#automation-orders:not(:empty), #automation-history,#automation-detail { margin-top:20px; }
+#automation-orders:not(:empty),#automation-history { margin-top:20px; }
+#automation-orders:not(:empty) ~ #automation-detail { margin-top:16px; }
 .automation-order { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px; border-radius:8px; background:var(--tint); margin-top:6px; }
 .automation-order button { flex:none; }
 #automation-history .section-title { margin-bottom:4px; }
@@ -47,7 +75,9 @@
 .automation-badge { font-size:.81rem; color:var(--muted); }
 .automation-badge:is([data-state="success"],[data-state="running"]) { color:var(--accent); font-weight:650; }
 .automation-badge:is([data-state="failed"],[data-state="interrupted"]) { color:#a52d2d; }
-#automation-name { margin:16px 0; }
+#automation-name { margin:16px 0 4px; font-size:1.18rem; }
+#automation-name:focus { outline:none; }
+#automation-detail .events-title { margin:20px 0 12px; }
 #automation-events { list-style:none; margin:0 0 0 5px; padding:0 0 0 15px; border-left:2px solid var(--line); }
 #automation-events li { position:relative; margin-bottom:14px; }
 #automation-events li::before { position:absolute; left:-21px; top:7px; width:10px; height:10px; content:""; border-radius:50%; background:var(--accent); }

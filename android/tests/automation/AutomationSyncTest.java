@@ -1,4 +1,7 @@
-package dev.lowlatency.remote;
+package dev.lowlatency.remote.automation;
+
+import dev.lowlatency.remote.common.Http;
+import dev.lowlatency.remote.common.Json;
 
 import android.content.Context;
 import java.util.ArrayList;
@@ -62,32 +65,10 @@ public final class AutomationSyncTest {
         System.out.println(checks+" automation sync checks passed");
     }
     /** 收到具体任务的取消和回执时记录先后。 */
-    static void record(String entry){order.add(entry);}
+    public static void record(String entry){order.add(entry);}
 }
 
 /** 以下均为测试替身，仅驻留于本机临时 JVM。 */
-final class AgentService {
-    static boolean allowed(Context c){return c.service.enabled;}
-    static void stopAutomation(Context c,String run){
-        AutomationScheduler.cancelQueued(c,run);
-        AutomationSyncTest.record("stop:"+run);
-    }
-    static void automationChanged(Context c){}
-}
-final class Enrollment { static String origin(Context c){return "https://test.invalid";} }
-final class DeviceKey { static String token(Context c){return "fixture";} }
-final class Http {
-    static int calls,timeout;
-    static boolean fail;
-    static JSONObject last;
-    static JSONArray orders=new JSONArray();
-    static JSONObject post(String origin,String path,String token,JSONObject body,int ms,boolean close)throws Exception {
-        if(!close||!"/api/device/automation/sync".equals(path))throw new AssertionError("请求路径或复用策略不符");
-        calls++;last=body;timeout=ms;
-        if(fail)throw new java.io.IOException();
-        return Json.of("commands",orders);
-    }
-}
 final class AutomationOutbox {
     static final AutomationOutbox box=new AutomationOutbox();
     static AutomationOutbox get(Context c){return box;}

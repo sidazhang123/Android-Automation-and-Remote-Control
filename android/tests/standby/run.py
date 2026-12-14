@@ -42,9 +42,9 @@ FIXTURES={
             public static final String BOOT_COUNT="boot_count"; public static int count;
             public static int getInt(Object resolver,String key,int fallback){return count;}
         }}""",
-    "dev/lowlatency/remote/Store.java": """package dev.lowlatency.remote;
+    "dev/lowlatency/remote/common/Store.java": """package dev.lowlatency.remote.common;
         import android.content.*;
-        final class Store { static SharedPreferences prefs(Context c){return c.device;} }""",
+        public final class Store { public static SharedPreferences prefs(Context c){return c.device;} }""",
 }
 from alarm_fixtures import ALARM_FIXTURES
 
@@ -63,14 +63,14 @@ def main():
             f.write_text(source,encoding="utf-8")
             fixture_files.append(f)
         subprocess.run(["javac","-encoding","UTF-8","-d",str(scratch), *map(str, fixture_files),
-                        str(SRC/"BootPolicy.java"),str(SRC/"ServicePreferences.java"),str(HERE/"StandbyPolicyTest.java"),
-                        str(SRC/"ScreenStandby.java"),str(HERE/"ScreenStandbyTest.java"),
-                        str(SRC/"StandbyAlarm.java"),str(HERE/"StandbyAlarmTest.java"),
-                        str(SRC/"ShutdownRequest.java"),str(HERE/"ShutdownRequestTest.java")],check=True)
-        subprocess.run(["java","-cp",str(scratch),"dev.lowlatency.remote.StandbyPolicyTest"],check=True)
-        subprocess.run(["java","-cp",str(scratch),"dev.lowlatency.remote.ScreenStandbyTest"],check=True)
-        subprocess.run(["java","-cp",str(scratch),"dev.lowlatency.remote.StandbyAlarmTest"],check=True)
-        subprocess.run(["java","-cp",str(scratch),"dev.lowlatency.remote.ShutdownRequestTest"],check=True)
+                        str(SRC/"control/BootPolicy.java"),str(SRC/"control/ServicePreferences.java"),str(HERE/"StandbyPolicyTest.java"),
+                        str(SRC/"device/ScreenStandby.java"),str(HERE/"ScreenStandbyTest.java"),
+                        str(SRC/"control/StandbyAlarm.java"),str(HERE/"StandbyAlarmTest.java"),
+                        str(SRC/"control/ShutdownRequest.java"),str(HERE/"ShutdownRequestTest.java")],check=True)
+        subprocess.run(["java","-cp",str(scratch),"dev.lowlatency.remote.control.StandbyPolicyTest"],check=True)
+        subprocess.run(["java","-cp",str(scratch),"dev.lowlatency.remote.device.ScreenStandbyTest"],check=True)
+        subprocess.run(["java","-cp",str(scratch),"dev.lowlatency.remote.control.StandbyAlarmTest"],check=True)
+        subprocess.run(["java","-cp",str(scratch),"dev.lowlatency.remote.control.ShutdownRequestTest"],check=True)
 
 if __name__=="__main__":
     main()

@@ -1,4 +1,4 @@
-package dev.lowlatency.remote;
+package dev.lowlatency.remote.control;
 
 import java.util.*;
 import org.webrtc.RTCStats;

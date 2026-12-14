@@ -1,4 +1,7 @@
-package dev.lowlatency.remote;
+package dev.lowlatency.remote.device;
+
+import dev.lowlatency.remote.IPrivilegedOps;
+import dev.lowlatency.remote.engine.WorkflowTasks;
 
 import android.content.Context;
 import android.graphics.Bitmap;
@@ -91,6 +94,7 @@ final class SharedCaptureTest {
             check(ScreenPixels.last.recycled,"invalid crop leaked source");
             screen.vision().waitForColor(0,0,0,0,1000);
             check(ScreenPixels.last.recycled,"image check leaked frame");
+            check(screen.showTestActivity(1000) && OPS.testPages==1,"test page was not requested");
             Bitmap template=new Bitmap();
             check(!screen.vision().matchesSimilar(template,template,new Rect(0,0,16,8)),"flat fixture matched");
             try{
@@ -113,6 +117,11 @@ final class SharedCaptureTest {
                     check(!checks.contains(false),"parallel read failed");
                     int reads=ScreenPixels.reads;
                     try{
+                        tasks.async(()->screen.showTestActivity(1000)).await(1000);
+                        throw new AssertionError("child launched test page");
+                    }catch(IllegalStateException expected){}
+                    check(OPS.testPages==1,"child request reached device");
+                    try{
                         tasks.async(screen::capture).await(1000);
                         throw new AssertionError("child captured new frame");
                     }catch(IllegalStateException expected){}
@@ -134,7 +143,14 @@ final class SharedCaptureTest {
             screen.closeApp("demo.example");
             check("app".equals(DeviceControl.last.get("type")) && "close".equals(DeviceControl.last.get("action")) &&
                 "demo.example".equals(DeviceControl.last.get("packageName")),"wrong close command");
+            forceStop(screen,touch);
             allowed[0]=false;
+            int sent=DeviceControl.commands;
+            try {
+                screen.forceStopApp("demo.example");
+                throw new AssertionError("cancelled force-stop accepted");
+            } catch (InterruptedException expected) {}
+            check(DeviceControl.commands==sent,"cancelled force-stop submitted");
             try {
                 screen.launch("demo.example");
                 throw new AssertionError("cancelled app command accepted");
@@ -142,6 +158,31 @@ final class SharedCaptureTest {
         }
         check(DeviceControl.releases==1,"input cleanup count");
         released();
+    }
+
+    /** 验证强停只发一次指定包名，保留助手拒绝原因，禁止子任务发送命令。 */
+    private static void forceStop(ScreenController screen,long touch) throws Exception {
+        String target="demo.example";
+        int sent=DeviceControl.commands;
+        screen.forceStopApp(target);
+        check(DeviceControl.commands==sent+1 && "app".equals(DeviceControl.last.get("type")) &&
+            "forceStop".equals(DeviceControl.last.get("action")) && target.equals(DeviceControl.last.get("packageName")),
+            "wrong force-stop command");
+        check(screen.lastInputAt()==touch,"force-stop changed gesture time");
+        DeviceControl.rejection="Protected system component";
+        try {
+            screen.forceStopApp(target);
+            throw new AssertionError("force-stop rejection ignored");
+        } catch (IllegalStateException expected) {
+            check(DeviceControl.rejection.equals(expected.getMessage()),"force-stop rejection message lost");
+        } finally { DeviceControl.rejection=null; }
+        try(WorkflowTasks tasks=new WorkflowTasks(()->true)) {
+            try {
+                tasks.async(()->{screen.forceStopApp(target);return true;}).await(1000);
+                throw new AssertionError("child issued force-stop");
+            } catch (IllegalStateException expected) {}
+        }
+        check(DeviceControl.commands==sent+2,"unexpected force-stop submission or retry");
     }
 
     /** 所有引用释放后，不得遗留线程替身、EGL 共享组或 Binder。 */

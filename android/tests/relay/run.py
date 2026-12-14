@@ -12,8 +12,8 @@ with tempfile.TemporaryDirectory() as tmp:
                         "-alias", "relay", "-keystore", str(store), "-storetype", "PKCS12",
                         "-storepass", "testpass", "-dname", "CN=localhost",
                         "-ext", "SAN=DNS:localhost", "-validity", "1", "-noprompt"], check=True)
-    source = here.parents[1] / "app/src/main/java/dev/lowlatency/remote/SystemTlsTurn.java"
+    source = here.parents[1] / "app/src/main/java/dev/lowlatency/remote/control/SystemTlsTurn.java"
     subprocess.run(["javac", "-encoding", "UTF-8", "-d", tmp, str(source), str(here / "SystemTlsTurnTest.java")], check=True)
     subprocess.run(["java", "-cp", tmp, "-Djavax.net.ssl.trustStore="+str(stores[0]),
-                    "-Djavax.net.ssl.trustStorePassword=testpass", "dev.lowlatency.remote.SystemTlsTurnTest",
+                    "-Djavax.net.ssl.trustStorePassword=testpass", "dev.lowlatency.remote.control.SystemTlsTurnTest",
                     *map(str, stores)], check=True)

@@ -25,19 +25,23 @@ FIXTURES = {
                 public void release(){held=0;}
             }
         }""",
-    "Fixtures.java": """package dev.lowlatency.remote;
+    "AgentService.java": """package dev.lowlatency.remote.control;
         import java.util.concurrent.CountDownLatch;
-        class AgentService {
-            volatile CountDownLatch evaluated; boolean canRun=true;
-            static boolean allowed(AgentService s){return true;}
-            boolean automationAllowed(){return canRun;}
-            void automationEvaluated(){evaluated.countDown();}
-            android.os.PowerManager getSystemService(Class<?> type){return new android.os.PowerManager();}
-        }
-        class AutomationAlarm {
-            static long due;
-            static void schedule(AgentService s,long at,boolean force){due=at;}
-        }
+        public class AgentService {
+            public volatile CountDownLatch evaluated; public boolean canRun=true;
+            public static boolean allowed(AgentService s){return true;}
+            public boolean automationAllowed(){return canRun;}
+            public void automationEvaluated(){evaluated.countDown();}
+            public android.os.PowerManager getSystemService(Class<?> type){return new android.os.PowerManager();}
+        }""",
+    "AutomationAlarm.java": """package dev.lowlatency.remote;
+        import dev.lowlatency.remote.control.AgentService;
+        public class AutomationAlarm {
+            public static long due;
+            public static void schedule(AgentService s,long at,boolean force){due=at;}
+        }""",
+    "Fixtures.java": """package dev.lowlatency.remote.automation;
+        import dev.lowlatency.remote.control.AgentService;
         class AutomationRunner {
             static Runnable complete;
             static boolean cancelled;
@@ -74,8 +78,8 @@ def main():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(code, encoding="utf-8")
         subprocess.run(["javac", "-encoding", "UTF-8", "-d", folder, *scratch.rglob("*.java"),
-                        SRC/"PowerCoordinator.java", HERE/"PowerCoordinatorTest.java"], check=True)
-        subprocess.run(["java", "-cp", folder, "dev.lowlatency.remote.PowerCoordinatorTest"], check=True)
+                        SRC/"automation/PowerCoordinator.java", HERE/"PowerCoordinatorTest.java"], check=True)
+        subprocess.run(["java", "-cp", folder, "dev.lowlatency.remote.automation.PowerCoordinatorTest"], check=True)
 
 if __name__ == "__main__":
     main()

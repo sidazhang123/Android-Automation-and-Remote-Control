@@ -12,4 +12,6 @@ interface IPrivilegedOps {
     long lastUserActivity();
     boolean sleepAndLock();
     boolean requestShutdown();
+    /** 本机只读核对栈顶应用。1 目标，0 其他，-1 无法确认。 */
+    int foreground(String packageName);
 }

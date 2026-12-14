@@ -11,8 +11,8 @@
     <link rel="manifest" href="./app.webmanifest" crossorigin="use-credentials" />
     <link rel="apple-touch-icon" href="./app-icon-192.png" />
     <link rel="stylesheet" href="./style.css?v=automation-1" />
-    <link rel="stylesheet" href="./automation.css?v=1" />
-    <script type="module" src="./main.mjs?v=automation-1"></script>
+    <link rel="stylesheet" href="./automation.css?v=2" />
+    <script type="module" src="./main.mjs?v=automation-2"></script>
   </head>
   <body>
     <header class="mast">
@@ -132,7 +132,7 @@
                 <dd id="rtt">—</dd>
               </div>
             </dl>
-            <button id="automation-open" type="button" aria-haspopup="dialog">自动化流程与记录</button>
+            <button id="automation-open" class="primary" type="button" aria-haspopup="dialog" aria-controls="automation-panel">自动化流程与记录</button>
             <fieldset id="controls" disabled>
               <legend>远程操作</legend>
               <div class="key-row">
@@ -256,8 +256,8 @@
           </div>
           <p id="automation-description" class="note"></p>
           <p id="automation-hint" class="note"></p>
-          <p id="automation-message" role="status"></p>
         </section>
+        <p id="automation-message" role="status"></p>
         <div id="automation-orders"></div>
         <section id="automation-history">
           <div class="section-title"><h3>运行记录</h3><span class="note">最近 72 小时</span></div>
@@ -265,7 +265,9 @@
         </section>
         <section id="automation-detail" hidden>
           <button type="button" id="automation-back">返回记录</button>
-          <h3 id="automation-name"></h3>
+          <h3 id="automation-name" tabindex="-1"></h3>
+          <p id="automation-meta" class="note"></p>
+          <h3 class="events-title">运行日志</h3>
           <ol id="automation-events"></ol>
         </section>
       </div>

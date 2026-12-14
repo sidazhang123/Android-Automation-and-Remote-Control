@@ -130,9 +130,8 @@ CAPTURE_FIXTURES = {
             public Object getHandler(){return this;}
             public void dispose(){active--;}
         }""",
-    "dev/lowlatency/remote/CaptureDependencies.java": """package dev.lowlatency.remote;
-        import android.view.Surface;
-        import android.os.RemoteException;
+    "CaptureDependencies.java": """package dev.lowlatency.remote.device;
+        import dev.lowlatency.remote.common.Json;
         import org.json.*;
         class ScreenPixels {
             static int reads;
@@ -140,33 +139,44 @@ CAPTURE_FIXTURES = {
             android.graphics.Bitmap read(org.webrtc.VideoFrame frame){reads++;return last=new android.graphics.Bitmap();}
             void release(){}
         }
-        class Json {
-            static JSONObject of(Object... kv){
-                JSONObject obj=new JSONObject();
-                for(int i=0;i<kv.length;i+=2)obj.put((String)kv[i],kv[i+1]);
-                return obj;
-            }
-        }
         class DeviceControl {
             static JSONObject last;
-            static int releases;
+            static int releases,commands;
+            static String rejection;
             static final JSONArray apps=new JSONArray();
             DeviceControl(android.content.Context c,java.util.function.BooleanSupplier allowed){}
             JSONObject command(JSONObject msg,int w,int h,int rotation,int generation){
                 last=msg;
+                commands++;
+                if(rejection!=null)return Json.of("ok",false,"message",rejection);
                 return Json.of("ok",true,"items",apps);
             }
             void release(){releases++;}
         }
-        class PrivilegedOps {}
-        class EventLog { enum Event { ROOT_UNAVAILABLE, ROOT_BIND_FAILED } }
-        class IPrivilegedOps {
-            static final IPrivilegedOps INSTANCE=new IPrivilegedOps();
-            static class Stub { static IPrivilegedOps asInterface(android.os.IBinder b){return INSTANCE;} }
-            int stopped,mirrors,width,height;
-            boolean touches;
-            boolean mirror(Surface s,int w,int h) throws RemoteException {width=w;height=h;mirrors++;return true;}
-            boolean refreshMirrorIfIdle(Surface s,int w,int h) throws RemoteException {return !touches&&mirror(s,w,h);}
-            void stopMirror() throws RemoteException {stopped++;}
+        class PrivilegedOps {}""",
+    "Json.java": """package dev.lowlatency.remote.common;
+        import org.json.*;
+        public class Json {
+            public static JSONObject of(Object... kv){
+                JSONObject obj=new JSONObject();
+                for(int i=0;i<kv.length;i+=2)obj.put((String)kv[i],kv[i+1]);
+                return obj;
+            }
+        }""",
+    "EventLog.java": """package dev.lowlatency.remote.common;
+        public class EventLog { public enum Event { ROOT_UNAVAILABLE, ROOT_BIND_FAILED } }""",
+    "IPrivilegedOps.java": """package dev.lowlatency.remote;
+        import android.view.Surface;
+        import android.os.RemoteException;
+        public class IPrivilegedOps {
+            public static final IPrivilegedOps INSTANCE=new IPrivilegedOps();
+            public static class Stub { public static IPrivilegedOps asInterface(android.os.IBinder b){return INSTANCE;} }
+            public int stopped,mirrors,width,height;
+            public boolean touches;
+            public int testPages;
+            public boolean showTestActivity(){testPages++;return true;}
+            public boolean mirror(Surface s,int w,int h) throws RemoteException {width=w;height=h;mirrors++;return true;}
+            public boolean refreshMirrorIfIdle(Surface s,int w,int h) throws RemoteException {return !touches&&mirror(s,w,h);}
+            public void stopMirror() throws RemoteException {stopped++;}
         }""",
 }

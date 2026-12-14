@@ -32,8 +32,8 @@
 
 使用 [VisionLab](../android/tests/phone/VisionLab.java) 在手机上绘制 8 页，每页 12 条，包含未/末、己/已、日/目等 16 对相似汉字，金额末位、去掉小数点、标点、0/O、24 像素小字、混排、表格、图标、3 × 3 标记和双行正文。数值、标识和文本由程序预先给定。模拟内容不包含业务资料。所有准确率仅限这组元素和这台设备，重复轮次衡量稳定性，不能当作新的独立文本样本。
 
-- 由生产 [ScreenController](../android/app/src/main/java/dev/lowlatency/remote/ScreenController.java) 和 Root 镜像读取真实显示帧。四角色块检查方向和通道，行外颜色序号确保不是旧帧。每页从基准帧裁出 860 × 100 的模板，再独立重绘未修改和单处修改的页面。另测平移、颜色和大小变化，各自都包含未修改及已修改两类。
-- [ImageInspector](../android/app/src/main/java/dev/lowlatency/remote/ImageInspector.java) 的 findTemplate 在 900 × 130 的搜索区或全屏中按原像素大小找相同内容。模板必须逐像素满足 RGB 每个通道的容差，默认测试容差 12。命中还须核对返回坐标。阳性指内容相同，假阴性表示漏匹配。此方法不识别文字含义。
+- 由生产 [ScreenController](../android/app/src/main/java/dev/lowlatency/remote/device/ScreenController.java) 和 Root 镜像读取真实显示帧。四角色块检查方向和通道，行外颜色序号确保不是旧帧。每页从基准帧裁出 860 × 100 的模板，再独立重绘未修改和单处修改的页面。另测平移、颜色和大小变化，各自都包含未修改及已修改两类。
+- [ImageInspector](../android/app/src/main/java/dev/lowlatency/remote/device/ImageInspector.java) 的 findTemplate 在 900 × 130 的搜索区或全屏中按原像素大小找相同内容。模板必须逐像素满足 RGB 每个通道的容差，默认测试容差 12。命中还须核对返回坐标。阳性指内容相同，假阴性表示漏匹配。此方法不识别文字含义。
 - changed 检查同一位置超出颜色容差的像素比例，修改过的页面为阳性。独立计算两帧的逐像素差异数，对照每个阈值返回值。没有将全局偏移误标为固定区域的文字改变。
 - 每次调用以 Android 单调纳秒时钟计时。各项耗时均含相应接口内的权限检查和像素读取，模板查找与区域对比不含截图、模板裁剪及结果写盘。P50 是中位数，P95 使用最近秩。首帧与重复取帧分开。画面新鲜度总时间从测试页 onDraw 返回附近开始，含每次主动等待的 24 毫秒、重试和像素读取。
 

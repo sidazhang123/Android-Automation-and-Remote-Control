@@ -1,14 +1,16 @@
-package dev.lowlatency.remote;
+package dev.lowlatency.remote.automation;
+
+import dev.lowlatency.remote.control.ServicePreferences;
 
 import android.content.Context;
 import android.os.SystemClock;
-import dev.lowlatency.remote.AutomationScheduler.Job;
+import dev.lowlatency.remote.automation.AutomationScheduler.Job;
 import java.lang.reflect.Field;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.TimeZone;
-import static dev.lowlatency.remote.AutomationScheduler.*;
+import static dev.lowlatency.remote.automation.AutomationScheduler.*;
 
 /** 对生产调度器和 JSON 持久层做可重复的主机回归，模拟广播、时钟跳变、进程重建和多来源冲突。 */
 public final class AutomationSchedulerTest {
@@ -47,6 +49,7 @@ public final class AutomationSchedulerTest {
         app = new Context();
         ServicePreferences.count = 6;
         AutomationSync.events.clear();
+        AutomationSync.images.clear();
         SystemClock.elapsed = 15_000;
         wall = Instant.parse("2026-12-14T23:55:00Z").toEpochMilli();
         advance(0, 0);
@@ -200,6 +203,8 @@ public final class AutomationSchedulerTest {
             }else if(operation==1)id=put(app,plan.toggle());
             else id=delete(app,plan.id);
             expect(running.runId.equals(id),"返回当前运行实例");
+            expect(!completeSuccess(app,id,"停止后的确认",new byte[]{1}),"已生效停止拒绝提前成功");
+            expect(AutomationSync.images.isEmpty(),"已停止实例不得上报成功图");
             expect(snapshot(app).running==running&&!AutomationSync.events.contains(id+":cancelled"),"收尾期间不得提前上报终态");
             enqueuePhone(app,"a");
             expect(claim(app)==null,"上个实例未退出不得开始新任务");
@@ -208,6 +213,34 @@ public final class AutomationSchedulerTest {
             Job second=claim(app);
             expect("success".equals(finish(app,second.runId,"success","正常结束")),"下个实例不继承停止请求");
         }
+    }
+
+    /** 提前成功只提交一次图文和跟随预约，重建后不会被改为中断或重放。 */
+    private static void earlySuccess() throws Exception {
+        reset();
+        put(app,atBoot("first",0,0));
+        put(app,after("follow","a","b",0,false));
+        boot(app);
+        Job running=claim(app);
+        byte[] jpeg={1,2,3,4};
+        expect(!completeSuccess(app,"stale","过期",jpeg),"不接收其他实例的完成请求");
+        expect(completeSuccess(app,running.runId,"任务完成",jpeg),"接受提前确认");
+        expect(snapshot(app).running==null&&snapshot(app).queue.size()==1,"确认同时登记后继");
+        expect(AutomationSync.images.size()==1&&AutomationSync.images.get(0)==jpeg,"成功报告保留同一份 JPEG");
+        expect(!completeSuccess(app,running.runId,"重复",jpeg)&&finish(app,running.runId,"failed","退出失败")==null,
+            "后续事件不得重复完成或改写结果");
+        restart();
+        expect(snapshot(app).running==null&&snapshot(app).queue.size()==1,"重建后不重复跟随");
+        expect("success".equals(snapshot(app).history.get(1).state)&&"任务完成".equals(snapshot(app).history.get(1).text),
+            "已保存的成功不变成进程中断");
+        expect(AutomationSync.images.size()==1&&java.util.Collections.frequency(AutomationSync.events,running.runId+":success")==1,
+            "上报端恰好一条成功图文");
+        Job next=claim(app);
+        expect("b".equals(next.moduleId)&&!completeSuccess(app,running.runId,"迟到",jpeg)&&snapshot(app).running==next,
+            "旧实例不得更改后继");
+        finish(app,next.runId,"success","完成");
+        enqueuePhone(app,"a");
+        expect(completeSuccess(app,claim(app).runId,"手动完成",jpeg)&&snapshot(app).queue.isEmpty(),"手动确认不触发跟随");
     }
 
     /** 验证 Web 提交时刻、重发去重、取消、排队超时及远控关闭。 */
@@ -277,6 +310,7 @@ public final class AutomationSchedulerTest {
         dailyPlans();
         followers();
         stopping();
+        earlySuccess();
         webRequests();
         capacity();
         lifecycle();

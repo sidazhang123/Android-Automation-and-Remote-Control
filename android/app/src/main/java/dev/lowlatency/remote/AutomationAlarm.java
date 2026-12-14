@@ -1,5 +1,10 @@
 package dev.lowlatency.remote;
 
+import dev.lowlatency.remote.automation.AutomationScheduler;
+import dev.lowlatency.remote.common.Store;
+import dev.lowlatency.remote.control.AgentService;
+import dev.lowlatency.remote.control.ServicePreferences;
+
 import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
@@ -18,7 +23,7 @@ public final class AutomationAlarm extends BroadcastReceiver {
             .putExtra(DUE,at).putExtra(BOOT,ServicePreferences.boot(c)),flags|PendingIntent.FLAG_IMMUTABLE);
     }
     /** 进程内精确计时为主。系统权限被撤销时仅兜底闹钟降级。 */
-    static synchronized void schedule(Context c,long target,boolean force) {
+    public static synchronized void schedule(Context c,long target,boolean force) {
         long old=Store.prefs(c).getLong(DUE,0);
         if(!force&&old==target&&Store.prefs(c).getInt(BOOT,-1)==ServicePreferences.boot(c))return;
         AlarmManager manager=c.getSystemService(AlarmManager.class);

@@ -1,5 +1,13 @@
 package dev.lowlatency.rclab;
 
+import dev.lowlatency.rclab.automation.AutomationScheduler;
+import dev.lowlatency.rclab.common.Json;
+import dev.lowlatency.rclab.control.AgentService;
+import dev.lowlatency.rclab.control.TestSession;
+import dev.lowlatency.rclab.device.ImageInspector;
+import dev.lowlatency.rclab.device.PixelPattern;
+import dev.lowlatency.rclab.device.ScreenController;
+
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -232,9 +240,8 @@ final class VisionLab {
 
     /** 深待机时直接在可见测试 Activity 内做图检，不启动远控或重置其定时器。 */
     private boolean mayRead(){
-        AgentService service=AgentService.current;
         if(!live||!activity.ready()||!AgentService.allowed(activity)||!AutomationScheduler.enabled(activity))return false;
-        return service==null||service.automationAllowed();
+        return TestSession.allowsAutomation();
     }
 
     /** 使用生产 ScreenController 建立 Root 镜像。仅在测试页有焦点且仍有本机授权时取图。 */

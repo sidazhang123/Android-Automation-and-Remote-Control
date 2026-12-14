@@ -1,4 +1,7 @@
-package dev.lowlatency.remote;
+package dev.lowlatency.remote.automation;
+
+import dev.lowlatency.remote.AutomationAlarm;
+import dev.lowlatency.remote.control.AgentService;
 
 import android.os.PowerManager;
 import android.os.SystemClock;
@@ -49,6 +52,12 @@ public final class PowerCoordinatorTest {
             AutomationScheduler.boot=0;
             tick(577000);
             check(power.executing()&&!power.maySleep(false,false),"execute at selected second");
+            // 前序已经确认业务成功，后继虽入队，仍需等前序释放镜像和子任务。
+            AutomationScheduler.ready=true;
+            tick(577001);
+            check(power.executing()&&AutomationScheduler.ready,"do not claim until cleanup completes");
+            finish();
+            check(power.executing()&&!AutomationScheduler.ready,"claim follower once cleanup completes");
             finish();
             check(power.maySleep(false,false),"no new five-minute window");
             AutomationScheduler.ready=true;

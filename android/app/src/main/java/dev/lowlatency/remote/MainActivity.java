@@ -1,5 +1,14 @@
 package dev.lowlatency.remote;
 
+import dev.lowlatency.remote.automation.AutomationActivity;
+import dev.lowlatency.remote.common.ConsoleUi;
+import dev.lowlatency.remote.common.Enrollment;
+import dev.lowlatency.remote.common.EventLog;
+import dev.lowlatency.remote.common.Store;
+import dev.lowlatency.remote.control.AgentService;
+import dev.lowlatency.remote.control.OwnerScreen;
+import dev.lowlatency.remote.device.RootBridge;
+
 import android.Manifest;
 import android.app.*;
 import android.content.*;
@@ -289,7 +298,7 @@ public class MainActivity extends Activity {
         });
         section("诊断与测试");
         CheckBox diagnostics=new CheckBox(this);diagnostics.setText("记录不含地址的连接与唤醒诊断");panel.addView(diagnostics);
-        diagnostics.setChecked(Store.prefs(this).getBoolean("iceDiagnostics",IceDiagnostics.localTest(this)));
+        diagnostics.setChecked(Store.diagnosticsEnabled(this));
         diagnostics.setOnCheckedChangeListener((v,on)->Store.prefs(this).edit().putBoolean("iceDiagnostics",on).apply());
         button(panel,"打开本机测试画面",()->{
             advanced=false;browsablePage=false;leaving=true;panel.setVisibility(View.GONE);toggle.setText("高级设置");
@@ -359,13 +368,13 @@ public class MainActivity extends Activity {
         body.setVisibility(showingLog?View.GONE:View.VISIBLE);logPage.setVisibility(showingLog?View.VISIBLE:View.GONE);
         if(showingLog){setPairingPrivacy(false);refreshLog();}else render();
     }
-    boolean isBrowsablePage(){return browsablePage;}
-    void hideForPairedSession(){
+    public boolean isBrowsablePage(){return browsablePage;}
+    public void hideForPairedSession(){
         if(advanced||showingLog||isFinishing())return;
         leaving=true;forgetCode();message.setText("");
         if(!moveTaskToBack(true))finish();
     }
-    boolean isLeaving(){return leaving;}
+    public boolean isLeaving(){return leaving;}
     @Override protected void onStart(){super.onStart();leaving=false;cachedOrigin=null;OwnerScreen.enter(this);}
     @Override protected void onResume(){super.onResume();resumed=true;if(advanced)updateSettings();main.post(poll);}
     @Override protected void onPostResume(){
@@ -396,7 +405,7 @@ public class MainActivity extends Activity {
         super.onActivityResult(request,result,data);
         if(request==2||request==3||request==6){systemPageOpen=false;OwnerScreen.setExternalPrompt(this,false);}
         if(result!=RESULT_OK||data==null)return;
-        if(request==3){AgentService.projection=data;message.setText("本次录屏许可已准备");return;}
+        if(request==3){AgentService.setProjection(data);message.setText("本次录屏许可已准备");return;}
         if(request!=2||data.getData()==null)return;
         Uri tree=data.getData();
         try{

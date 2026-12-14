@@ -1,4 +1,4 @@
-package dev.lowlatency.remote;
+package dev.lowlatency.remote.control;
 
 public final class ShutdownRequestTest {
     private static void rejected(ShutdownRequest request, Object id, boolean active, ShutdownRequest.Action action) {

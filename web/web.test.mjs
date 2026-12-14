@@ -1,4 +1,5 @@
-import { canStartAutomation } from "./automation.mjs";
+import { activityResults, canStartAutomation } from "./automation.mjs";
+import { mergeResults } from "./activity-log.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -16,6 +17,43 @@ test("automation start follows device availability and the phone switch",()=>{
     assert.equal(canStartAutomation(device,true,true),false);
   }
   assert.equal(canStartAutomation(undefined,true,false),false);
+});
+
+// 所有终态均可查阅，排队和进度不写结果。保留文字原意，缺少启动时间时不显示虚构耗时。
+test("activity summaries include only terminal runs, normalized text and measured duration", () => {
+  const runs = ["queued","running","success","failed","cancelled","skipped","interrupted"].map((state,i) => ({
+    runId: "run"+i, state, moduleId:"check", source:"boot", at:76000,
+    startAt:state==="skipped"?0:10000, text:"  第一步\n\t完成   "
+  }));
+  const snapshot = {modules:[{id:"check",name:"画面检查"}], runs};
+  const rows = activityResults({id:"phone",name:"备用机"},snapshot);
+  assert.deepEqual(rows.map(r=>r.status),["已完成","失败","已停止","已跳过","已中断"]);
+  assert.equal(rows[0].message,"第一步 完成");
+  assert.equal(rows[0].title,"画面检查");
+  assert.equal(rows[0].meta,"备用机 · 开机 · 耗时 1 分 6 秒");
+  assert.equal(rows[3].meta,"备用机 · 开机");
+  const long = activityResults({id:"phone"},{runs:[{...runs[2],text:"💡".repeat(100)}]});
+  assert.equal(long[0].message,"💡".repeat(90)+"…");
+  assert.equal(long[0].title,"check");
+});
+
+// 同文案、同运行编号在不同设备上仍是两条活动，撤销或过期只影响该设备。
+test("activity combines matching run IDs across devices, backfill, updates and expiry", () => {
+  const a={runId:"shared", at:10, message:"完成"};
+  const b={...a,runId:"late",at:5};
+  let rows=mergeResults([{message:"已连接",at:8}],"A",[a,a]);
+  rows=mergeResults(rows,"B",[a]);
+  rows=mergeResults(rows,"A",[a,b]);
+  assert.deepEqual(rows.map(r=>r.at),[5,8,10,10]);
+  assert.deepEqual(rows.map(r=>r.deviceId),["A",undefined,"A","B"]);
+  rows=mergeResults(rows,"A",[{...a,message:"补报"}]);
+  assert.deepEqual(rows.map(r=>r.message),["已连接","补报","完成"]);
+  assert.deepEqual(mergeResults(rows,"B",[]).map(r=>r.message),["已连接","补报"]);
+  const many=Array.from({length:120},(_,index)=>({runId:String(index),at:index+100}));
+  const bounded=mergeResults(rows,"C",many.reverse());
+  assert.equal(bounded.length,100);
+  assert.equal(bounded[0].at,120);
+  assert.equal(bounded.at(-1).at,219);
 });
 
 // 验证 PushManager 只接收完整 P-256 公钥，错误配置不触发订阅。

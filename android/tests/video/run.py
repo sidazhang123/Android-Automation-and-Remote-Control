@@ -24,19 +24,19 @@ def main():
             classes = aar.extract("classes.jar", scratch)
         subprocess.run([
             "javac", "-encoding", "UTF-8", "-cp", classes, "-d", str(scratch),
-            str(SOURCE / "ScreenFrameClock.java"), str(SOURCE / "RefreshEncoderFactory.java"),
-            str(SOURCE / "InputFrameWatch.java"), str(SOURCE / "ContactSet.java"),
-            str(SOURCE / "PixelPattern.java"), str(SOURCE / "SimilarPattern.java"), str(HERE / "ScreenToolsTest.java"),
-            str(SOURCE / "RelayDiagnostics.java"), str(HERE / "VideoRefreshTest.java"), str(HERE / "RelayDiagnosticsTest.java"),
-            str(SOURCE / "RelaySetup.java"), str(SOURCE / "SessionEnd.java"), str(HERE / "RelaySetupTest.java"),
+            str(SOURCE / "control/ScreenFrameClock.java"), str(SOURCE / "control/RefreshEncoderFactory.java"),
+            str(SOURCE / "control/InputFrameWatch.java"), str(SOURCE / "device/ContactSet.java"),
+            str(SOURCE / "device/PixelPattern.java"), str(SOURCE / "device/SimilarPattern.java"), str(HERE / "ScreenToolsTest.java"),
+            str(SOURCE / "control/RelayDiagnostics.java"), str(HERE / "VideoRefreshTest.java"), str(HERE / "RelayDiagnosticsTest.java"),
+            str(SOURCE / "control/RelaySetup.java"), str(SOURCE / "control/SessionEnd.java"), str(HERE / "RelaySetupTest.java"),
         ], check=True)
         subprocess.run(["java", "-cp", os.pathsep.join([str(scratch), classes]),
-                        "dev.lowlatency.remote.VideoRefreshTest"], check=True)
+                        "dev.lowlatency.remote.control.VideoRefreshTest"], check=True)
         subprocess.run(["java", "-cp", os.pathsep.join([str(scratch), classes]),
-                        "dev.lowlatency.remote.RelayDiagnosticsTest"], check=True)
+                        "dev.lowlatency.remote.control.RelayDiagnosticsTest"], check=True)
         subprocess.run(["java", "-cp", os.pathsep.join([str(scratch), classes]),
-                        "dev.lowlatency.remote.RelaySetupTest"], check=True)
-        subprocess.run(["java", "-cp", str(scratch), "dev.lowlatency.remote.ScreenToolsTest"], check=True)
+                        "dev.lowlatency.remote.control.RelaySetupTest"], check=True)
+        subprocess.run(["java", "-cp", str(scratch), "dev.lowlatency.remote.device.ScreenToolsTest"], check=True)
         # 替身与真实 WebRTC 分开编译，防止同名类遮盖上面的原生接口测试。
         fixtures = scratch / "capture"
         files = []
@@ -46,13 +46,13 @@ def main():
             path.write_text(content, encoding="utf-8")
             files.append(str(path))
         subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(fixtures), *files,
-                        str(SOURCE / "RootBridge.java"), str(SOURCE / "RootDisplay.java"),
-                        str(SOURCE / "ScreenController.java"), str(SOURCE / "ImageInspector.java"), str(SOURCE / "PixelPattern.java"), str(SOURCE / "SimilarPattern.java"),
-                        str(SOURCE / "ScreenCaptureService.java"), str(HERE / "SharedCaptureTest.java"),
-                        str(SOURCE / "WorkflowTasks.java"), str(SOURCE / "WorkflowProcess.java"),
+                        str(SOURCE / "device/RootBridge.java"), str(SOURCE / "device/RootDisplay.java"),
+                        str(SOURCE / "device/ScreenController.java"), str(SOURCE / "device/ImageInspector.java"), str(SOURCE / "device/PixelPattern.java"), str(SOURCE / "device/SimilarPattern.java"),
+                        str(SOURCE / "device/ScreenCaptureService.java"), str(HERE / "SharedCaptureTest.java"),
+                        str(SOURCE / "engine/WorkflowTasks.java"), str(SOURCE / "engine/WorkflowProcess.java"),
                         str(HERE / "WorkflowTasksTest.java")], check=True)
-        subprocess.run(["java", "-cp", str(fixtures), "dev.lowlatency.remote.SharedCaptureTest"], check=True)
-        subprocess.run(["java", "-cp", str(fixtures), "dev.lowlatency.remote.WorkflowTasksTest"], check=True, timeout=15)
+        subprocess.run(["java", "-cp", str(fixtures), "dev.lowlatency.remote.device.SharedCaptureTest"], check=True)
+        subprocess.run(["java", "-cp", str(fixtures), "dev.lowlatency.remote.engine.WorkflowTasksTest"], check=True, timeout=15)
 
 
 if __name__ == "__main__":

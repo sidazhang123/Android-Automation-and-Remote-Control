@@ -45,19 +45,27 @@ FIXTURES = {
         }""",
     "android/util/Log.java": """package android.util;
         public class Log { public static int i(String tag,String value){return 0;} public static int w(String tag, String value) { return 0; } }""",
-    "Fixtures.java": """package dev.lowlatency.remote;
+    "Store.java": """package dev.lowlatency.remote.common;
         import android.content.Context;
         import android.content.SharedPreferences;
-        import java.util.*;
-        final class Store { static SharedPreferences prefs(Context c) { return c.service; } }
-        final class ServicePreferences { static int count; static int boot(Context c) { return count; } }
-        final class AutomationModule {
+        public final class Store { public static SharedPreferences prefs(Context c) { return c.service; } }""",
+    "ServicePreferences.java": """package dev.lowlatency.remote.control;
+        import android.content.Context;
+        public final class ServicePreferences {
+            public static int count;
+            public static int boot(Context c) { return count; }
+        }""",
+    "AutomationModule.java": """package dev.lowlatency.remote.engine;
+        public final class AutomationModule {
             final String value;
-            AutomationModule(String id) { value = id; }
-            String id() { return value; }
-            String name() { return value; }
-            String description() { return value; }
-        }
+            public AutomationModule(String id) { value = id; }
+            public String id() { return value; }
+            public String name() { return value; }
+            public String description() { return value; }
+        }""",
+    "AutomationRegistry.java": """package dev.lowlatency.remote.automation;
+        import dev.lowlatency.remote.engine.AutomationModule;
+        import java.util.*;
         final class AutomationRegistry {
             static List<AutomationModule> all() {
                 return Arrays.asList(new AutomationModule("a"), new AutomationModule("b"), new AutomationModule("c"));
@@ -68,13 +76,19 @@ FIXTURES = {
             }
         }
         """,
-    "AutomationSync.java": """package dev.lowlatency.remote;
+    "AutomationSync.java": """package dev.lowlatency.remote.automation;
         import android.content.Context;
         import java.util.*;
         final class AutomationSync {
             static final List<String> events = new ArrayList<>();
-            static void event(Context c, String run, String module, String source, String state, String text, int percent) {
+            static final List<byte[]> images = new ArrayList<>();
+            static void event(Context c, String run, String module, String source, String state, String text, int percent, byte[] jpeg) {
                 if (c.journal.data == null) throw new AssertionError("事件先于持久化");
+                if (jpeg != null) {
+                    if (!"success".equals(state) || percent != 100 || !c.journal.data.contains(text))
+                        throw new AssertionError("图片应与已持久化的成功终态一起上报");
+                    images.add(jpeg);
+                }
                 events.add(run + ":" + state);
             }
         }"""
@@ -104,20 +118,23 @@ def run_case(test):
         work = Path(folder)
         jar = json_jar(work)
         files = [HERE / (test + ".java")]
+        if test == "AutomationSyncTest":
+            files.extend((HERE / "sync").glob("*.java"))
         for name, text in FIXTURES.items():
             if test == "AutomationSyncTest" and name == "AutomationSync.java":
-                files.append(SOURCE / name)
+                files.append(SOURCE / "automation" / name)
                 continue
             path = work / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
             files.append(path)
-        for name in ("Json", "BootPolicy", "AutomationPlan", "AutomationJournal", "AutomationScheduler", "AutomationView"):
-            files.append(SOURCE / (name + ".java"))
+        files.extend([SOURCE / "common/Json.java", SOURCE / "control/BootPolicy.java"])
+        for name in ("AutomationPlan", "AutomationJournal", "AutomationScheduler", "AutomationView"):
+            files.append(SOURCE / "automation" / (name + ".java"))
         subprocess.run(["javac", "-encoding", "UTF-8", "--release", "8", "-cp", str(jar),
                         "-d", str(work), *map(str, files)], check=True)
         subprocess.run(["java", "-ea", "-cp", os.pathsep.join((str(work), str(jar))),
-                        "dev.lowlatency.remote." + test], check=True)
+                        "dev.lowlatency.remote.automation." + test], check=True)
 
 
 if __name__ == "__main__":

@@ -2,13 +2,20 @@
 
 被控设备为 Redmi Note 10（M2103K19C），Android 13，MIUI V14.0.2.0.TKSCNXM。控制端分别使用 Windows Chrome 和另一部手机上的 Chrome。
 
+## 0.4.6 Android 分包与网页运行记录 · 2026-12-14
+
+- 从 Git 暂存区单独导出 Android 源码，构建被控端和独立调用示例。两包的 v3 签名验证通过，签名证书分别与原有安装包一致。[被控端 APK](../android/dist/app-debug.apk) 为 `dev.lowlatency.remote` 0.4.6（26），arm64-v8a，SHA-256 为 `448e280f6672697b886c65d876399869565e71c6b55cb39a47b308630098e192`。
+- [结构检查](../android/tests/architecture.py)核对 Java 包路径、依赖关系和清单组件。[本机回归](../android/README.md#本机回归)通过 89 项调度断言、15 项同步检查、运行器退出与资源回收、待机策略与闹钟、39 项电源检查、六组视频和任务测试及 TURN/TLS 回环测试。
+- `node --test web/web.test.mjs` 通过 36 项测试。`py -3 tests/web_e2e.py --automation` 使用本机 Go 服务、Chrome 与模拟设备，验证待机撤销、会话内停止、离线看图、授权撤销、日志补齐、去重和详情。
+- 独立手机实验包通过构建。本轮未安装到真机，未复测公网直连、中继或 MIUI 后台行为。
+
 ## 0.4.2 流程编写示例与资源回收 · 2026-12-14
 
-- [模块源码](../android/app/src/main/java/dev/lowlatency/remote/WorkflowDemo.java) 和 [接入说明](AUTOMATION.md#在单次运行内安排工作)。保留已有模块标识，增加 `workflow-demo`，运行器在归还执行位之前回收本次注册的任务和进程。
+- [模块源码](../android/app/src/main/java/dev/lowlatency/remote/workflows/WorkflowDemo.java) 和 [接入说明](AUTOMATION.md#在单次运行内安排工作)。保留已有模块标识，增加 `workflow-demo`，运行器在归还执行位之前回收本次注册的任务和进程。
 - `py -3 -B android/tests/automation/run.py` 通过 72 项调度断言、15 项同步检查和四种运行器收尾路径。覆盖停用、删除、快速重新启用、迟到结果及运行看门狗。用真实子线程和本机 Java 子进程验证关屏幕源前已全部退出。待机和电源回归通过。
 - `py -3 -B android/tests/video/run.py --deps <依赖缓存目录>` 六组通过。覆盖父子任务、异常传播、共用时限、排队取消、关闭屏障、跨运行隔离，以及子线程只能分析现有位图的约束。
 - Redmi Note 10 运行 [独立包离屏测试](../android/tests/phone/README.md#单独复测流程编写示例)，验证子进程的正常退出、超时、主动停止及未手动关闭时的自动回收，两个并行分支都能在超时后退出。30、37.5、41.25、45、55 像素五档字体的完成条均通过，替换一个汉字和画面未变化两组全部拒绝。本轮未安装新包，未在前台重跑新示例的 Root 手势、中文输入或 Web 收图。
-- [被控端 APK](../android/dist/app-debug.apk) 为 `dev.lowlatency.remote` 0.4.2（22），arm64-v8a，v3 签名通过。SHA-256 为 `0dd4c23f4b2175d6e9104f4f7c9c5765bc75cdce57c7164f993383d47351d887`。
+- 当时的被控端 APK 为 `dev.lowlatency.remote` 0.4.2（22），arm64-v8a，v3 签名通过。SHA-256 为 `0dd4c23f4b2175d6e9104f4f7c9c5765bc75cdce57c7164f993383d47351d887`。
 
 ## 0.4.1 图像匹配 · 2026-12-14
 

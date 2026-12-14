@@ -1,19 +1,35 @@
-package dev.lowlatency.remote;
+package dev.lowlatency.remote.automation;
+
+import dev.lowlatency.remote.control.AgentService;
+import dev.lowlatency.remote.device.RootBridge;
+import dev.lowlatency.remote.engine.AutomationContext;
+import dev.lowlatency.remote.engine.AutomationModule;
+import dev.lowlatency.remote.engine.AutomationResult;
+import dev.lowlatency.remote.engine.WorkflowProcess;
 
 import java.io.File;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.function.BooleanSupplier;
 
 /** 将真实工作线程和外部子进程留给运行器收尾，核查关镜像、终态和下一轮调度的先后关系。 */
-final class AutomationRunnerTest implements AutomationModule {
+public final class AutomationRunnerTest implements AutomationModule {
     final CountDownLatch ready=new CountDownLatch(1),finished=new CountDownLatch(1);
+    final CountDownLatch confirmed=new CountDownLatch(1);
     volatile boolean jobExited,screenClosed,reported;
     volatile WorkflowProcess child;
     volatile String state,message;
+    byte[] jpeg;
+    int progress;
     final String mode;
+
+    /** 关屏幕资源时不能再有子任务或子进程。 */
+    public static void onScreenClosed(){
+        AutomationRunnerTest run=AutomationRegistry.current;
+        if(!run.jobExited||run.child.isAlive())throw new AssertionError("子任务未退出");
+        run.screenClosed=true;
+    }
 
     /** 用模式控制返回、抛错、停止和看门狗四种路径。 */
     AutomationRunnerTest(String mode){this.mode=mode;}
@@ -27,18 +43,72 @@ final class AutomationRunnerTest implements AutomationModule {
     /** 故意不显式关闭句柄，检查模块退出时的统一回收。 */
     public AutomationResult run(AutomationContext ctx)throws Exception{
         String executable=new File(System.getProperty("java.home"),File.separatorChar=='\\'?"bin/java.exe":"bin/java").getAbsolutePath();
-        child=ctx.tasks.startProcess(executable,"-cp",System.getProperty("java.class.path"),getClass().getName(),"idle");
-        ctx.tasks.async(()->{
+        child=ctx.tasks().startProcess(executable,"-cp",System.getProperty("java.class.path"),getClass().getName(),"idle");
+        ctx.tasks().async(()->{
             try{
                 ready.countDown();
-                ctx.tasks.waitFor(10_000);
+                ctx.waitFor(10_000);
                 return true;
             }finally{jobExited=true;}
         });
         if(!ready.await(2,TimeUnit.SECONDS))throw new AssertionError("子任务没有启动");
         if(mode.equals("failure"))throw new java.io.IOException();
-        if(!mode.equals("success"))ctx.tasks.waitFor(10_000);
+        if(mode.startsWith("confirmed")){
+            checkContext(ctx);
+            confirmed.countDown();
+            if(mode.equals("confirmed-error"))throw new java.io.IOException();
+        }
+        if(!mode.equals("success"))try {
+            ctx.waitFor(10_000);
+        } catch(InterruptedException stop) {
+            if(mode.equals("stop")){
+                ctx.completeSuccess("取消后的结果",image("jpeg",1));
+                throw new AssertionError("已停止仍提交成功");
+            }
+            throw stop;
+        }
         return AutomationResult.success();
+    }
+
+    /** 生成真实格式的测试图片，在本机验证尺寸和类型限制。 */
+    private static byte[] image(String format,int width)throws Exception{
+        java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(width,1,java.awt.image.BufferedImage.TYPE_INT_RGB),format,out);
+        return out.toByteArray();
+    }
+
+    /** 只读查询可从子任务调用，提前成功只接受工作线程的首次有效 JPEG。 */
+    private void checkContext(AutomationContext ctx)throws Exception{
+        RootBridge.ops=null;
+        if(ctx.foreground("one")!=-1)throw new AssertionError("助手失联");
+        RootBridge.ops=name->{
+            if("fail".equals(name))throw new android.os.RemoteException();
+            return "one".equals(name)?1:0;
+        };
+        if(ctx.tasks().async(()->ctx.foreground("one")).await(1000)!=1||ctx.foreground("two")!=0||ctx.foreground("fail")!=-1)
+            throw new AssertionError("前台检测结果错误");
+        RootBridge.ops=name->{Thread.currentThread().interrupt();return 1;};
+        try{
+            ctx.foreground("one");
+            throw new AssertionError("查询期间停止仍接受旧前台结果");
+        }catch(InterruptedException expected){Thread.interrupted();}
+        jpeg=image("jpeg",1920);
+        try{
+            ctx.tasks().async(()->{ctx.completeSuccess("子任务",jpeg);return true;}).await(1000);
+            throw new AssertionError("子任务提交成功");
+        }catch(IllegalStateException expected){}
+        for(byte[] invalid:new byte[][]{null,new byte[0],new byte[300*1024+1],image("png",1),image("jpeg",1921)}){
+            try{
+                ctx.completeSuccess("无效图片",invalid);
+                throw new AssertionError("接受了错误图片");
+            }catch(IllegalArgumentException expected){}
+        }
+        ctx.report("提交前");
+        ctx.completeSuccess("已确认",jpeg);
+        ctx.completeSuccess("重复提交",jpeg);
+        ctx.report("提交后");
+        ctx.reportImage("提交后",new android.graphics.Bitmap());
+        if(!reported||progress!=1||screenClosed||finished.getCount()==0)throw new AssertionError("提前提交顺序错误");
     }
 
     /** 截取实际注册的看门狗回调，不等待三十分钟。 */
@@ -69,11 +139,18 @@ final class AutomationRunnerTest implements AutomationModule {
             if(mode.equals("stop")){
                 if(runner.cancel("old")||!runner.cancel("current"))throw new AssertionError("停止实例不对");
             }
+            if(mode.startsWith("confirmed")){
+                if(!confirmed.await(3,TimeUnit.SECONDS)||!"已确认".equals(message))
+                    throw new AssertionError("提前成功未立即提交");
+                if(mode.equals("confirmed-stop"))runner.cancel("current");
+                if(mode.equals("confirmed-timeout"))clock.watchdog.run();
+            }
             if(mode.equals("timeout"))clock.watchdog.run();
             if(!finished.await(3,TimeUnit.SECONDS)||!reported||!expected.equals(state))
                 throw new AssertionError(mode+" 终态错误 "+state);
             if(runner.cancel("current"))throw new AssertionError("终态后仍接收停止请求");
             if(mode.equals("timeout")&&!"运行超时".equals(message))throw new AssertionError("超时被记为普通失败");
+            if(!screenClosed||android.os.PowerManager.WakeLock.held)throw new AssertionError("提前释放执行位");
         }finally{clock.shutdownNow();}
     }
 
@@ -84,7 +161,10 @@ final class AutomationRunnerTest implements AutomationModule {
         new AutomationRunnerTest("failure").verify("failed");
         new AutomationRunnerTest("stop").verify("cancelled");
         new AutomationRunnerTest("timeout").verify("failed");
-        System.out.println("PASS: runner cleans up before screen close and final report on return, failure, stop and watchdog");
+        new AutomationRunnerTest("confirmed-error").verify("success");
+        new AutomationRunnerTest("confirmed-stop").verify("success");
+        new AutomationRunnerTest("confirmed-timeout").verify("success");
+        System.out.println("PASS: runner cleanup, foreground query, cancellation and early success across errors, stop and watchdog");
     }
 }
 
@@ -95,8 +175,16 @@ final class AutomationRegistry {
 }
 
 final class AutomationScheduler {
-    static final class Job {final String runId="current",moduleId="runner-test";}
-    /** 只有镜像及电源均已释放才可公布终态。 */
+    static final class Job {final String runId="current",moduleId="runner-test",source="phone";}
+    /** 显式提交时，业务终态可先于资源回收，图片须使用原始字节。 */
+    static boolean completeSuccess(AgentService s,String id,String text,byte[] jpeg){
+        AutomationRunnerTest run=AutomationRegistry.current;
+        if(run.reported||run.screenClosed||!android.os.PowerManager.WakeLock.held||run.jpeg!=jpeg||!"current".equals(id))
+            throw new AssertionError("确认顺序或图片错误");
+        run.reported=true;run.state="success";run.message=text;
+        return true;
+    }
+    /** 普通模块只有镜像及电源均已释放才可公布终态。 */
     static String finish(AgentService s,String id,String state,String text){
         AutomationRunnerTest run=AutomationRegistry.current;
         if(!run.screenClosed||android.os.PowerManager.WakeLock.held||run.reported)throw new AssertionError("终态顺序错误");
@@ -105,35 +193,10 @@ final class AutomationScheduler {
     }
 }
 
-final class AutomationContext {
-    final WorkflowTasks tasks;
-    AutomationContext(AgentService s,AutomationScheduler.Job job,ScreenController screen,WorkflowTasks tasks){this.tasks=tasks;}
-    void check()throws InterruptedException{tasks.check();}
-}
-
-final class ScreenController implements AutoCloseable {
-    ScreenController(AgentService service,BooleanSupplier allowed){}
-    void open(){}
-    long lastInputAt(){return 0;}
-    /** 关屏幕资源时不能再有子任务或子进程。 */
-    public void close(){
+final class AutomationSync {
+    static void event(AgentService s,String id,String module,String source,String state,String text,int percent,byte[] jpeg){
         AutomationRunnerTest run=AutomationRegistry.current;
-        if(!run.jobExited||run.child.isAlive())throw new AssertionError("子任务未退出");
-        run.screenClosed=true;
+        if(run.reported||!"running".equals(state))throw new AssertionError("终态后还在发送进度");
+        run.progress++;
     }
 }
-
-final class AgentService {
-    boolean automationAllowed(){return true;}
-    boolean automationMaySleep(){return false;}
-    void restoreAutomationScreen(long stamp){}
-    <T> T getSystemService(Class<T> type){
-        return type.cast(type==android.os.PowerManager.class?new android.os.PowerManager():new android.app.KeyguardManager());
-    }
-}
-final class RootBridge {
-    static class Lease {void release(boolean keep){}}
-    static Lease retain(boolean reconnect){return new Lease();}
-}
-final class OwnerScreen {static boolean prepare(AgentService s){return true;}}
-final class WakeGate {static void prepareAutomation(AgentService s){}}

@@ -8,15 +8,16 @@ import {
   readMetrics,
   videoPoint,
 } from "./rtc.mjs?v=relay-gate-1";
-import { setupAutomation } from "./automation.mjs?v=1";
+import { setupAutomation } from "./automation.mjs?v=2";
 import { FileTransfer, validName } from "./files.mjs";
 import { parsePairCode, pairedTarget, deviceAvailability } from "./pairing.mjs?v=availability-1";
 import { DirectCheck } from "./direct-check.mjs";
 import { setupWakeNotifications } from "./wake-push.mjs?v=notify-button-1";
-import { createActivityLog, localTime } from "./activity-log.mjs?v=console-log-1";
+import { createActivityLog, localTime } from "./activity-log.mjs?v=console-log-2";
 
 const $ = (id) => document.getElementById(id);
-const activity = createActivityLog($("activity-log"), $("activity-empty"));
+const log = createActivityLog($("activity-log"), $("activity-empty"));
+const activity = log.write;
 const availabilityLabel = {connectable: "可连接", wakeable: "待机 · 可唤醒", offline: "离线"};
 let attemptStartedAt = 0;
 const put = (id, value) => {
@@ -70,7 +71,7 @@ const pointers = new Map(),
   pendingMoves = new Map();
 let moveFrame = 0;
 const appBase = new URL("./", import.meta.url);
-const automation = setupAutomation({request, appBase, current: () => target,
+const automation = setupAutomation({request, appBase, log, current: () => target,
   device: id => knownDevices.find(d => d.id === id), stale: () => deviceListStale});
 const testMode = appBase.pathname === "/" ? new URLSearchParams(location.search).get("test") : null;
 const cloudflareTest = testMode === "cloudflare-ipv6";
@@ -396,10 +397,11 @@ function renderDevices(items) {
       if (pending) detail.textContent += " 唤醒登记有效至 " + localTime(new Date(d.wakeExpiresAt * 1000)) + "。";
       action.setAttribute("aria-describedby", detail.id);
     }
-    const flows = makeButton("自动化", () => automation.open(d));
-    flows.className = "automation-link";
-    flows.setAttribute("aria-label", "自动化 " + (d.name || d.id));
+    const flows = makeButton("自动化流程与记录", () => automation.open(d));
+    flows.className = "automation-link primary";
+    flows.setAttribute("aria-label", "自动化流程与记录 · " + (d.name || d.id));
     flows.setAttribute("aria-haspopup", "dialog");
+    flows.setAttribute("aria-controls", "automation-panel");
     row.append(detail, flows);
     rows.append(row);
   }
@@ -445,6 +447,7 @@ async function refresh() {
       }
       updateWakeReadiness(items);
       renderDevices(items);
+      automation.refreshResults(items);
       void syncWakeNotifications(items.length > 0);
     }
     return items;
@@ -461,6 +464,7 @@ async function refresh() {
       readyDevices.clear();
       wakeStatus("");
       renderDevices([]);
+      automation.refreshResults([]);
       void syncWakeNotifications(false);
       return null;
     }
@@ -764,6 +768,7 @@ function endPeer(reason) {
 function finish(reason, code = "web_other") {
   clearRelayDeadline();
   clearTimeout(retryTimer);
+  const hadSession = Boolean(target);
   desired = null;
   target = null;
   automation.watch(null);
@@ -797,6 +802,8 @@ function finish(reason, code = "web_other") {
   put("session-result", reason);
   $("session-result").hidden = false;
   put("active-device", "控制会话");
+  // 远控画面只拉取精简状态。回到设备页后补齐会话期间结束的各次运行。
+  if (hadSession && code !== "web_auth_revoked") automation.refreshResults(knownDevices);
 }
 function reconnect(reason, code = "web_other") {
   if (!desired || expireRelay()) return;

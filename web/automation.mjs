@@ -9,6 +9,7 @@ const time = ms => Number.isFinite(ms)?format.format(ms):"—";
 const state = e => (states[e.state]||"未知")+(e.state==="running"&&e.progress>=0?" "+e.progress+"%":"");
 const name = (data,id) => data.modules?.find(m=>m.id===id)?.name||id;
 const running = data => data.enabled && data.runs?.find(r=>r.state==="running");
+const finished = new Set(["success","failed","cancelled","skipped","interrupted"]);
 const element = (tag,text,cls="") => {
   const node=document.createElement(tag);
   node.textContent=text;
@@ -21,18 +22,81 @@ export function canStartAutomation(device, enabled, stale) {
   return Boolean(device && enabled && !stale && deviceAvailability(device)!=="offline");
 }
 
+// 只计算手机实际执行的时间。跳过、排队或缺少开始事件时不估算耗时。
+function runMeta(run) {
+  const source=sources[run.source]||"自动化";
+  if(!finished.has(run.state)||!(run.startAt>0)||run.at<run.startAt)return source;
+  const seconds=Math.round((run.at-run.startAt)/1000);
+  return source+" · 耗时 "+(seconds<1?"不足 1 秒":seconds<60?seconds+" 秒":
+    Math.floor(seconds/60)+" 分 "+(seconds%60)+" 秒");
+}
+
+// 仅回填终态。摘要按 Unicode 字符截短，事件序列与图片只在进入该次日志后读取。
+export function activityResults(d, snapshot) {
+  return (snapshot.runs||[]).filter(r=>finished.has(r.state)&&r.runId&&Number.isFinite(r.at)).map(r=>{
+    const text=Array.from((r.text||"").replace(/\s+/gu," ").trim());
+    return {runId:r.runId, at:r.at, title:name(snapshot,r.moduleId), state:r.state, status:states[r.state],
+      message:text.length>90?text.slice(0,90).join("")+"…":text.join(""),
+      meta:(d.name||d.id)+" · "+runMeta(r)};
+  });
+}
+
 // 为弹窗和视频监视使用独立刷新代次，防止切换设备后旧结果覆盖新状态。
-export function setupAutomation({request,appBase,current,device,stale}) {
+export function setupAutomation({request,appBase,log,current,device,stale}) {
   const panel=$("panel"), viewer=$("image"), select=$("module");
   let selected=null, data={}, runId="", version=0, watchVersion=0, liveRun="", liveDevice="";
   let panelTimer,liveTimer,hideTimer,messageTimer,lastList="",lastEvents="",lastOrder="",lastModules="";
   const sending=new Set();
+  const pendingResults=new Map();
+  let resultVersion=0;
   const query = id => "api/automation?deviceId="+encodeURIComponent(id);
   const message = text => {
     clearTimeout(messageTimer);
     $("message").textContent=text;
     messageTimer=setTimeout(()=>{$("message").textContent="";},3500);
   };
+
+  // 点击摘要时以最新配对列表查找设备，使用该条记录的运行编号直达详情。
+  function openRun(id,run,title) {
+    const d=device(id);
+    if(d)open(d,run,title);
+  }
+  // 停止使用授权已失效的内容，包括打开的查看器和尚未返回的摘要请求。
+  function forget(id) {
+    pendingResults.delete(id);
+    log.syncResults(id,[],openRun);
+    if(selected?.id===id){
+      panel.close();
+      clear();
+    }
+  }
+  // 沿用设备列表的刷新节奏，每次最多并发两个概览。隐藏页面或远控期间不拉取全量历史。
+  function refreshResults(items) {
+    const generation=++resultVersion;
+    const ids=new Set(items.map(d=>d.id));
+    log.retainDevices(ids);
+    for(const id of pendingResults.keys())if(!ids.has(id))pendingResults.delete(id);
+    if(selected&&!ids.has(selected.id))forget(selected.id);
+    let index=0;
+    // 每个设备只允许最近的请求写入；网络错误不清除已展示的有效摘要。
+    async function next() {
+      while(index<items.length&&generation===resultVersion&&!document.hidden&&!current()){
+        const d=items[index++];
+        if(selected?.id===d.id||pendingResults.has(d.id))continue;
+        pendingResults.set(d.id,generation);
+        try {
+          const snapshot=await request(query(d.id));
+          if(pendingResults.get(d.id)===generation&&device(d.id))
+            log.syncResults(d.id,activityResults(device(d.id),snapshot),openRun);
+        } catch(error) {
+          if(pendingResults.get(d.id)===generation&&[401,403].includes(error.status))forget(d.id);
+        } finally {
+          if(pendingResults.get(d.id)===generation)pendingResults.delete(d.id);
+        }
+      }
+    }
+    void next();void next();
+  }
 
   // 创建指定任务的操作按钮，不接收任意脚本。
   function action(label,payload,cls="") {
@@ -78,6 +142,7 @@ export function setupAutomation({request,appBase,current,device,stale}) {
   // 概览只显示元数据，刷新保留未变化的列表和选择项。
   function render(snapshot) {
     data=snapshot;
+    log.syncResults(selected.id,activityResults(selected,snapshot),openRun);
     const modules=JSON.stringify(data.modules);
     if(lastModules!==modules){
       lastModules=modules;
@@ -88,17 +153,19 @@ export function setupAutomation({request,appBase,current,device,stale}) {
     updateLaunch();
     const reachable=canStartAutomation(device(selected.id),data.enabled,stale());
     const now=reachable && running(data);
-    const order=JSON.stringify([data.commands,now,modules,reachable]);
+    const order=JSON.stringify([runId,data.commands,now,modules,reachable]);
     if(lastOrder!==order) {
       lastOrder=order;
       const rows=[];
-      if(now){
+      // 详情页只允许操作当前查看的实例，避免查看旧日志时误停其他运行。
+      if(now&&(!runId||now.runId===runId)){
         const item=element("div","","automation-order");
         item.append(element("span",name(data,now.moduleId)+" · "+state(now)),
           action("停止自动化",{action:"stop",runId:now.runId},"automation-danger"));
         rows.push(item);
       }
       for(const cmd of data.commands||[]) {
+        if(runId&&cmd.runId!==runId)continue;
         const item=element("div","","automation-order");
         const status=cmd.action==="stop"?"正在停止":cmd.claimed?"手机已领取":"等待领取";
         item.append(element("span",name(data,cmd.moduleId)+" · "+status));
@@ -122,11 +189,23 @@ export function setupAutomation({request,appBase,current,device,stale}) {
       badge.dataset.state=r.state;
       const meta=element("small",(sources[r.source]||"任务")+" · "+time(r.startAt||r.at));
       row.append(title,badge,meta,element("span",r.text||"","automation-summary"));
-      row.onclick=()=>{runId=r.runId;lastEvents="";$("events").replaceChildren();$("name").textContent=title.textContent;
-        $("history").hidden=true;$("detail").hidden=false;reload();};
+      row.onclick=()=>showRun(r.runId,title.textContent);
       rows.push(row);
     }
     $("runs").replaceChildren(...(rows.length?rows:[element("p","暂无运行记录","note")]));
+  }
+
+  // 同一详情页服务于历史列表与活动日志。进入时先清空上一条，避免短暂展示错误的报告。
+  function showRun(id,title) {
+    runId=id;lastEvents="";
+    $("events").replaceChildren(element("li","正在读取日志…"));
+    $("name").textContent=title;
+    $("meta").textContent="";
+    $("history").hidden=$("launch").hidden=true;
+    $("detail").hidden=false;
+    panel.querySelector(".automation-body").scrollTop=0;
+    $("name").focus({preventScroll:true});
+    reload();
   }
 
   // 根据同源图片编号按需加载，展示时由服务器再次验证授权。
@@ -152,20 +231,22 @@ export function setupAutomation({request,appBase,current,device,stale}) {
   }
   // 仅在面板可见时查询。授权失效立即清空已加载图文。
   async function load(v) {
-    if(v!==version||!panel.open)return;
+    if(v!==version||!panel.open||!selected)return;
     const id=selected.id;
     try {
       if(document.hidden)return;
       const snapshot=await request(query(id));
-      if(v!==version)return;
+      if(v!==version||!panel.open)return;
       render(snapshot);
       if(runId) {
+        const run=snapshot.runs?.find(r=>r.runId===runId);
+        $("meta").textContent=run?[state(run),runMeta(run),time(run.at)].join(" · "):"";
         const detail=await request(query(id)+"&runId="+encodeURIComponent(runId));
         if(v===version)renderEvents(detail.events||[]);
       }
     } catch(error) {
       if(v!==version)return;
-      if([401,403].includes(error.status)){panel.close();return;}
+      if([401,403].includes(error.status)){forget(id);return;}
       $("start").disabled=true;
       message(error.message);
     } finally {
@@ -178,16 +259,18 @@ export function setupAutomation({request,appBase,current,device,stale}) {
   function clear() {
     version++;clearTimeout(panelTimer);clearTimeout(messageTimer);
     viewer.close();viewer.querySelector("img").removeAttribute("src");
-    for(const id of ["orders","runs","events","module","name","description","device","hint","message"])$(id).replaceChildren();
-    $("history").hidden=false;$("detail").hidden=true;select.disabled=true;$("start").disabled=true;
+    for(const id of ["orders","runs","events","module","name","meta","description","device","hint","message"])$(id).replaceChildren();
+    $("history").hidden=$("launch").hidden=false;$("detail").hidden=true;select.disabled=true;$("start").disabled=true;
     selected=null;data={};runId=lastList=lastEvents=lastOrder=lastModules="";
   }
-  // 设备行和远控工具入口复用同一弹窗。
-  function open(d) {
+  // 设备行、活动日志和远控工具入口复用同一弹窗。
+  function open(d,run="",title="") {
     if(!d)return;
+    pendingResults.delete(d.id);
     clear();selected=d;$("device").textContent=d.name||d.id;
     $("hint").textContent="正在同步手机状态…";
-    panel.showModal();reload();
+    panel.showModal();
+    if(run)showRun(run,title);else reload();
   }
   // 远控会话只拉取精简状态。开始和结束提示独立于系统 Toast 能否被录入。
   function watch(d) {
@@ -216,7 +299,7 @@ export function setupAutomation({request,appBase,current,device,stale}) {
           hideTimer=setTimeout(()=>{$("live").hidden=true;},3000);
         }
       } catch(error){
-        if(v===watchVersion && [401,403,404].includes(error.status)){watch(null);return;}
+        if(v===watchVersion && [401,403,404].includes(error.status)){forget(d.id);watch(null);return;}
       } finally {
         if(v===watchVersion)liveTimer=setTimeout(tick,1500);
       }
@@ -226,12 +309,15 @@ export function setupAutomation({request,appBase,current,device,stale}) {
   $("stop").onclick=()=>{const d=current();if(d?.id===liveDevice&&liveRun)void send(d,{action:"stop",runId:liveRun},$("stop"));};
   $("start").onclick=()=>void send(selected,{action:"start",moduleId:select.value},$("start"));
   $("open").onclick=()=>open(current());
-  $("back").onclick=()=>{runId="";$("detail").hidden=true;$("history").hidden=false;reload();};
+  $("back").onclick=()=>{
+    runId="";$("detail").hidden=true;$("history").hidden=$("launch").hidden=false;
+    $("events").replaceChildren();$("runs").querySelector("button")?.focus();reload();
+  };
   $("close").onclick=()=>panel.close();
   $("image-close").onclick=()=>viewer.close();
   viewer.onclose=()=>viewer.querySelector("img").removeAttribute("src");
-  panel.onclose=clear;
+  panel.onclose=()=>{if(!panel.open&&selected)clear();};
   select.onchange=updateLaunch;
   document.addEventListener("visibilitychange",()=>{if(!document.hidden&&panel.open)reload();});
-  return {open,watch};
+  return {open,watch,refreshResults};
 }

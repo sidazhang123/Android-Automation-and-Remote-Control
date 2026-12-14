@@ -4,6 +4,25 @@
 
 App 内 Java 流程可从 `ctx.vision()` 使用逐像素查找和文字轮廓匹配。[接口选择、示例与真机测量](../docs/IMAGE-MATCHING.md)
 
+## 代码结构
+
+被控端位于 [app/src/main/java/dev/lowlatency/remote/](app/src/main/java/dev/lowlatency/remote/)。以下目录对应实际 Java 包，共同构建成一个被控端 APK。独立调用示例仍由 [sample/](sample/) 构建。
+
+| 包 | 负责什么 | 主要入口 |
+| --- | --- | --- |
+| [engine](app/src/main/java/dev/lowlatency/remote/engine/) | 定义流程契约、单次运行上下文、计时、异步任务和子进程生命周期 | `AutomationModule`、`AutomationContext`、`WorkflowTasks` |
+| [automation](app/src/main/java/dev/lowlatency/remote/automation/) | 管理页、流程注册、计划与队列、执行器、电源协调和图文同步 | `AutomationRegistry`、`AutomationScheduler`、`AutomationRunner`、`AutomationSync` |
+| [workflows](app/src/main/java/dev/lowlatency/remote/workflows/) | 三个可运行的内置流程及其本机交互测试画面 | `FrameCheckWorkflow`、`DemoWorkflow`、`WorkflowDemo` |
+| [control](app/src/main/java/dev/lowlatency/remote/control/) | 设备上线与待机、信令、WebRTC 会话、编码与中继、文件传输 | `AgentService`、`RtcSession`、`FileTransfer` |
+| [device](app/src/main/java/dev/lowlatency/remote/device/) | 远控与自动化共用的系统能力，包括 Root 绑定、屏幕镜像、输入、唤屏和图检 | `RootBridge`、`ScreenCaptureService`、`ScreenController`、`ImageInspector` |
+| [common](app/src/main/java/dev/lowlatency/remote/common/) | 复用 HTTP、JSON、存储、设备身份、日志和界面控件 | `Http`、`Json`、`Store`、`DeviceKey`、`EventLog`、`ConsoleUi` |
+
+根包保留启动页、外部服务、输入法、文字辅助和广播接收器等 Android 组件入口。组件声明见 [AndroidManifest.xml](app/src/main/AndroidManifest.xml)，外部 Binder 接口仍为 [IRemoteControl](app/src/main/aidl/dev/lowlatency/remote/IRemoteControl.aidl)。
+
+一次流程从 `AutomationScheduler` 领取任务开始。`AutomationRunner` 通过注册表找到模块，为本轮创建 `AutomationContext`，并在结束时收回任务、子进程和采集订阅。流程通过上下文操作设备，执行结果由运行器交给调度与同步层。人工远控和流程可以共享一个屏幕镜像，各自管理输入与订阅。
+
+新增流程时，在 [workflows](app/src/main/java/dev/lowlatency/remote/workflows/) 中实现 [AutomationModule](app/src/main/java/dev/lowlatency/remote/engine/AutomationModule.java)，在 [AutomationRegistry](app/src/main/java/dev/lowlatency/remote/automation/AutomationRegistry.java) 导入并注册。流程标识用于关联已有计划和运行记录，发布后应保持稳定。[完整代码示例](../docs/AUTOMATION.md#新增一个-java-模块)
+
 ## Windows 构建
 
 安装 JDK 17、Python 3.8 以上、Android SDK Platform 36.1 与 Build Tools 36.1.0。从本目录运行：
@@ -18,6 +37,21 @@ py -3 build_android.py --work C:\remote-control-work\android-build
 
 部署方可通过手工构建参数 `--signal-origin https://remote.example.org` 或 Gradle 属性 `-PremoteSignalOrigin=https://remote.example.org` 预设本部署的可信 HTTPS 根地址。示例域名需要换成实际部署域名，非默认端口要保留。省略该参数会生成自托管版，主人在手机上仅需填写一次服务地址。普通 APK 信任系统 CA；手工构建的 `--debug-ca` 仅允许 `localhost` 或 `127.0.0.1`，仅在这些主机名下信任指定测试公钥。
 
+### 本机回归
+
+在 `android/` 目录下使用 JDK 17 和 Python 3.10+ 运行以下命令。视频测试的依赖目录与上面的构建工作目录对应，使用自定义 `--deps` 时请换成相同路径。各组测试在临时目录编译，不需要连接手机。
+
+```powershell
+py -3 tests/architecture.py
+py -3 tests/automation/run.py
+py -3 tests/standby/run.py
+py -3 tests/standby/power_test.py
+py -3 tests/video/run.py --deps C:\remote-control-work\android-build\dependencies
+py -3 tests/relay/run.py
+```
+
+真机测试使用独立包和临时环境，步骤见 [设备验证说明](tests/phone/README.md)。
+
 ## 初次使用
 
 1. 核对两个新包名与现有安装无冲突。打开被控端，点击“启用远控”并允许前台服务通知。自托管版首次填写协调服务的 HTTPS 根地址后点击“保存地址并启用”。手机通过 Android Keystore 加密保存一个随机的 32 字节安装密钥，再向此 HTTPS 服务自动登记。网络中断时以同一密钥重试。设备访问令牌也加密存入应用私有的设备加密存储。原有安装升级会沿用已登记的服务地址和设备凭据。
@@ -27,7 +61,7 @@ py -3 build_android.py --work C:\remote-control-work\android-build
 5. Android 13 及以上可在 App 高级设置进入系统无障碍设置，启用“远控文字输入辅助”，保留日常键盘。Android 10–12 可在高级设置打开输入法设置，启用“远控文字输入”，再用“选择文字输入法”选中它。两种方式都需要先在被控画面点进可编辑的输入框，再在网页发送文字。可用高级设置里的本机测试画面验证。
 6. 网页断开后立即释放远控订阅、编码和媒体连接，最多保留 5 分钟供快速重连。期间重连会取消原定息屏，本机接手操作也会取消这次自动锁屏。到期后若无自动化在线需求则关闭信令与前台服务，释放屏幕锁和会话使用的 Root 助手。长待机由系统持有单次 `ELAPSED_REALTIME_WAKEUP` 闹钟，目标每 10 分钟检查一次服务器登记。检查到人工唤醒请求会开启 5 分钟信令窗口。网络失败仍检查本机计划。停止远控会撤销闹钟。主人可单独选择“开机时自动启用远控”。新安装默认关闭，旧版升级保留原有开机意图。
 
-7. 首页「自动化流程」可启用内置模块，添加开机随机区间、每日时间或跟随计划。流程使用 Root 镜像，远控的系统备用录屏许可无法替代它。可先用「屏幕采集自检」测试，再运行「本机交互测试」或[流程编写示例](app/src/main/java/dev/lowlatency/remote/WorkflowDemo.java)。后者包含并行图检、异步、单调计时和子进程管理。[使用步骤、公共接口和电源状态图](../docs/AUTOMATION.md)
+7. 首页「自动化流程」可启用内置模块，添加开机随机区间、每日时间或跟随计划。流程使用 Root 镜像，远控的系统备用录屏许可无法替代它。可先用「屏幕采集自检」测试，再运行「本机交互测试」或[流程编写示例](app/src/main/java/dev/lowlatency/remote/workflows/WorkflowDemo.java)。后者包含并行图检、异步、单调计时和子进程管理。[使用步骤、公共接口和电源状态图](../docs/AUTOMATION.md)
 
 首页的“查看事件日志”可查看最近 120 条本机事件，记录请求启停、协调器上下线、会话和 Root 检查结果。点击“刷新日志”可读取最新事件。诊断不记录屏幕、输入文字、短码或连接密钥。无人值守前在“高级设置”的“系统权限”下使用一次“检查或授权 Root”，并确认已开启通知。修改开机选项、授予外部应用权限、变更共享目录或进入系统授权页时，请先断开浏览器会话，在手机上操作。授权提示结束后可以留在高级设置中重新连接。网络、Root 授权、屏幕锁与系统后台限制都会影响实际可控性。顶部的“协调服务已连接”表示手机已接入信令，浏览器连入后会显示“控制会话进行中”，首帧和操作回显由会话实际验证。
 

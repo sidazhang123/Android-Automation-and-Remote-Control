@@ -5,7 +5,6 @@ Build caches and local development signing keys live in the explicitly chosen wo
 """
 import argparse
 import hashlib
-import io
 import os
 from pathlib import Path
 import shutil
@@ -116,7 +115,7 @@ def build(module, args):
         resources = ["-R", compiled, "--auto-add-overlay"]
     base = scratch / "unsigned.apk"
     run(exe("aapt2"), "link", "-I", android, "-A", assets, "--manifest", manifest_path, "--java", gen,
-        "--version-code", "22" if module == "app" else "2", "--version-name", "0.4.2" if module == "app" else "0.2.0", "-o", base, *resources)
+        "--version-code", "26" if module == "app" else "2", "--version-name", "0.4.6" if module == "app" else "0.2.0", "-o", base, *resources)
     for aidl in (src / "aidl").rglob("*.aidl"):
         run(exe("aidl"), "--omit_invocation", "-I" + str(src / "aidl"), "-p" + str(platform / "framework.aidl"), "-o" + str(gen), aidl)
     source_files = list((src / "java").rglob("*.java")) + list(gen.rglob("*.java"))
