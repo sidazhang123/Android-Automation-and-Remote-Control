@@ -67,6 +67,10 @@ CREATE TABLE IF NOT EXISTS device_standby (
   device TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
   revision INTEGER NOT NULL, mode TEXT NOT NULL, seen_at INTEGER NOT NULL, changed_ns INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS device_battery (
+  device TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+  percent INTEGER NOT NULL CHECK(percent BETWEEN 0 AND 100), reported_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS server_meta (key TEXT PRIMARY KEY, value BLOB NOT NULL);
 INSERT OR IGNORE INTO server_meta(key,value) VALUES('site_id',randomblob(32));
 CREATE TABLE IF NOT EXISTS auto_installs (device TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE, last_seen INTEGER NOT NULL, paired INTEGER NOT NULL DEFAULT 0);
@@ -291,20 +295,25 @@ func (s *store) revoke(id string) error {
 }
 
 type deviceView struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	Online        bool   `json:"online"`
-	Availability  string `json:"availability"`
-	StandbySeenAt int64  `json:"standbySeenAt,omitempty"`
-	WakeExpiresAt int64  `json:"wakeExpiresAt,omitempty"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Online         bool   `json:"online"`
+	Availability   string `json:"availability"`
+	StandbySeenAt  int64  `json:"standbySeenAt,omitempty"`
+	BatteryPercent *int   `json:"batteryPercent,omitempty"`
+	BatteryAt      int64  `json:"batteryAt,omitempty"`
+	WakeExpiresAt  int64  `json:"wakeExpiresAt,omitempty"`
 }
 
+// list 只返回有效配对设备。电量独立于待机可用性，刚上线时保留原始报告时间，过期后同时省略两个字段。
 func (s *store) list(hash []byte) ([]deviceView, error) {
 	now := time.Now().Unix()
-	rows, err := s.db.Query(`SELECT d.id,d.name,COALESCE(w.exp,0),COALESCE(st.seen_at,0) FROM devices d
+	cutoff := now - int64(standbyValidity/time.Second)
+	rows, err := s.db.Query(`SELECT d.id,d.name,COALESCE(w.exp,0),COALESCE(st.seen_at,0),b.percent,COALESCE(b.reported_at,0) FROM devices d
 		JOIN grants g ON g.device=d.id LEFT JOIN wake_requests w ON w.device=d.id AND w.browser=g.browser AND w.exp>?
 		LEFT JOIN device_standby st ON st.device=d.id AND st.seen_at>? AND st.seen_at<=?
-		WHERE g.browser=? AND g.exp>? ORDER BY name,id`, now, now-int64(standbyValidity/time.Second), now, hash, now)
+		LEFT JOIN device_battery b ON b.device=d.id AND b.reported_at>? AND b.reported_at<=?
+		WHERE g.browser=? AND g.exp>? ORDER BY name,id`, now, cutoff, now, cutoff, now, hash, now)
 	if err != nil {
 		return nil, err
 	}
@@ -312,7 +321,7 @@ func (s *store) list(hash []byte) ([]deviceView, error) {
 	out := []deviceView{}
 	for rows.Next() {
 		var d deviceView
-		if err = rows.Scan(&d.ID, &d.Name, &d.WakeExpiresAt, &d.StandbySeenAt); err != nil {
+		if err = rows.Scan(&d.ID, &d.Name, &d.WakeExpiresAt, &d.StandbySeenAt, &d.BatteryPercent, &d.BatteryAt); err != nil {
 			return nil, err
 		}
 		d.Availability = "offline"

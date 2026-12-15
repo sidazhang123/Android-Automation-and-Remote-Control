@@ -110,6 +110,14 @@ public final class PrivilegedOps extends RootService {
             } catch (Exception unavailable) { return false; }
             finally { Binder.restoreCallingIdentity(calling); }
         }
+        /** 仅接受本应用的请求，不接收热点参数或外部命令。 */
+        @Override public int ensureHotspot() {
+            verifyCaller();
+            if (android.os.Process.myUid() != 0) return HotspotControl.FAILED;
+            long calling = Binder.clearCallingIdentity();
+            try { return HotspotControl.ensure(PrivilegedOps.this); }
+            finally { Binder.restoreCallingIdentity(calling); }
+        }
         @Override public boolean requestShutdown() {
             verifyCaller();
             if (android.os.Process.myUid() != 0) return false;

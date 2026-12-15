@@ -10,6 +10,8 @@ public final class ServicePreferences {
     static final String AUTO="autoStartOnBoot";
     static final String BOOT="serviceBootCount";
     static final String OPEN="resumeOnOpen";
+    private static final String HOTSPOT="hotspotOnBoot";
+    private static final String HOTSPOT_BOOT="hotspotBootCount";
     private static final String STANDBY_REVISION="standbyRevision";
     private static volatile int cachedBoot=BootPolicy.UNKNOWN;
 
@@ -40,6 +42,23 @@ public final class ServicePreferences {
         // Freeze the current boot's run intent before changing what the next boot should do.
         reconcile(context,false);
         commit(p.edit().putBoolean(AUTO,selected));
+    }
+    /** 仅在手机本机设置。关闭开机自启时保留该选项，但不会开启热点。 */
+    public static boolean hotspotOnBoot(Context context){
+        return Store.prefs(context).getBoolean(HOTSPOT,true);
+    }
+    public static synchronized void setHotspotOnBoot(Context context,boolean selected){
+        commit(Store.prefs(context).edit().putBoolean(HOTSPOT,selected));
+    }
+    /** 锁屏启动、首次解锁和进程重建共用同一次机会，避免重开主人手动关闭的热点。 */
+    static synchronized boolean claimBootHotspot(Context context){
+        SharedPreferences p=Store.prefs(context);
+        int now=boot(context);
+        if(now==BootPolicy.UNKNOWN||p.getInt(BOOT,BootPolicy.UNKNOWN)!=now
+            ||p.getInt(HOTSPOT_BOOT,BootPolicy.UNKNOWN)==now||!p.getBoolean("enabled",false)
+            ||!auto(context)||!hotspotOnBoot(context))return false;
+        commit(p.edit().putInt(HOTSPOT_BOOT,now));
+        return true;
     }
     static synchronized boolean resumeOnOpen(Context context){
         SharedPreferences p=Store.prefs(context);

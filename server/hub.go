@@ -116,7 +116,8 @@ func (h *hub) attach(p *peer) bool {
 	h.mu.Lock()
 	var owners [][]byte
 	if p.device != "" {
-		if current, err := h.store.standbyEvent(p.device, "connected", p.standbyRevision, time.Now()); err != nil || !current {
+		connected := standbyEvent{Standby: "connected", Revision: p.standbyRevision}
+		if current, err := h.store.standbyEvent(p.device, connected, time.Now()); err != nil || !current {
 			h.mu.Unlock()
 			return false
 		}

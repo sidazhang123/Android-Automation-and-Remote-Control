@@ -21,7 +21,7 @@ public final class AutomationRunnerTest implements AutomationModule {
     volatile WorkflowProcess child;
     volatile String state,message;
     byte[] jpeg;
-    int progress;
+    int progress,failureNotices;
     final String mode;
 
     /** 关屏幕资源时不能再有子任务或子进程。 */
@@ -40,6 +40,14 @@ public final class AutomationRunnerTest implements AutomationModule {
     /** 提示这不是正式注册的业务模块。 */
     public String description(){return "生命周期检查";}
 
+    /** 仅已持久化的最终失败能触发通知，通知异常不应影响记录或回收。 */
+    public void onFailure(android.content.Context app){
+        if(app==null || !reported || !"failed".equals(state) || !screenClosed || finished.getCount()==0)
+            throw new AssertionError("通知时序错误");
+        failureNotices++;
+        if(mode.equals("business-failure"))throw new IllegalStateException("模拟通知失败");
+    }
+
     /** 故意不显式关闭句柄，检查模块退出时的统一回收。 */
     public AutomationResult run(AutomationContext ctx)throws Exception{
         String executable=new File(System.getProperty("java.home"),File.separatorChar=='\\'?"bin/java.exe":"bin/java").getAbsolutePath();
@@ -53,6 +61,7 @@ public final class AutomationRunnerTest implements AutomationModule {
         });
         if(!ready.await(2,TimeUnit.SECONDS))throw new AssertionError("子任务没有启动");
         if(mode.equals("failure"))throw new java.io.IOException();
+        if(mode.equals("business-failure")||mode.equals("cancel-at-finish"))return AutomationResult.failure("流程失败");
         if(mode.startsWith("confirmed")){
             checkContext(ctx);
             confirmed.countDown();
@@ -149,6 +158,7 @@ public final class AutomationRunnerTest implements AutomationModule {
             if(!finished.await(3,TimeUnit.SECONDS)||!reported||!expected.equals(state))
                 throw new AssertionError(mode+" 终态错误 "+state);
             if(runner.cancel("current"))throw new AssertionError("终态后仍接收停止请求");
+            if(failureNotices!=("failed".equals(expected)?1:0))throw new AssertionError(mode+" 失败通知次数不符");
             if(mode.equals("timeout")&&!"运行超时".equals(message))throw new AssertionError("超时被记为普通失败");
             if(!screenClosed||android.os.PowerManager.WakeLock.held)throw new AssertionError("提前释放执行位");
         }finally{clock.shutdownNow();}
@@ -159,6 +169,8 @@ public final class AutomationRunnerTest implements AutomationModule {
         if(args.length>0){Thread.sleep(10_000);return;}
         new AutomationRunnerTest("success").verify("success");
         new AutomationRunnerTest("failure").verify("failed");
+        new AutomationRunnerTest("business-failure").verify("failed");
+        new AutomationRunnerTest("cancel-at-finish").verify("cancelled");
         new AutomationRunnerTest("stop").verify("cancelled");
         new AutomationRunnerTest("timeout").verify("failed");
         new AutomationRunnerTest("confirmed-error").verify("success");
@@ -188,6 +200,7 @@ final class AutomationScheduler {
     static String finish(AgentService s,String id,String state,String text){
         AutomationRunnerTest run=AutomationRegistry.current;
         if(!run.screenClosed||android.os.PowerManager.WakeLock.held||run.reported)throw new AssertionError("终态顺序错误");
+        if("cancel-at-finish".equals(run.mode))state="cancelled";
         run.reported=true;run.state=state;run.message=text;
         return state;
     }

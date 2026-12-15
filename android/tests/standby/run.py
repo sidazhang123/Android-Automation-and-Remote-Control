@@ -7,6 +7,67 @@ import tempfile
 HERE=Path(__file__).resolve().parent
 SRC=HERE.parents[1]/"app/src/main/java/dev/lowlatency/remote"
 FIXTURES={
+    "dev/lowlatency/remote/IPrivilegedOps.java": """package dev.lowlatency.remote;
+        public interface IPrivilegedOps {int ensureHotspot();}""",
+    "dev/lowlatency/remote/common/EventLog.java": """package dev.lowlatency.remote.common;
+        public class EventLog {
+            public enum Event {HOTSPOT_STARTED,HOTSPOT_READY,HOTSPOT_FAILED,ROOT_UNAVAILABLE}
+            public static Event last;
+            public static void record(android.content.Context c,Event event){last=event;}
+        }""",
+    "dev/lowlatency/remote/device/RootBridge.java": """package dev.lowlatency.remote.device;
+        import dev.lowlatency.remote.IPrivilegedOps;
+        import dev.lowlatency.remote.common.EventLog;
+        public class RootBridge {
+            public static int leases,calls,bindings,result;
+            public static Runnable onBind=()->{};
+            public static class Lease {
+                public void release(boolean keep){if(keep)throw new AssertionError();leases--;}
+            }
+            public static Lease retain(boolean remote){if(remote)throw new AssertionError();leases++;return new Lease();}
+            public static IPrivilegedOps get(android.content.Context c,long timeout)throws Exception{
+                bindings++;
+                onBind.run();
+                return ()->{calls++;return result;};
+            }
+            public static EventLog.Event failureEvent(Throwable t){return EventLog.Event.ROOT_UNAVAILABLE;}
+        }""",
+    "android/net/wifi/WifiManager.java": """package android.net.wifi;
+        public class WifiManager {
+            public static int state,enabledAfter;
+            public int getWifiApState(){
+                if(enabledAfter>0&&--enabledAfter==0)state=13;
+                return state;
+            }
+        }""",
+    "android/net/TetheringManager.java": """package android.net;
+        import java.util.concurrent.Executor;
+        public class TetheringManager {
+            public static final int TETHERING_WIFI=0;
+            public static int requests;
+            public static boolean reject;
+            public static class TetheringRequest {
+                public static class Builder {
+                    public Builder(int kind){if(kind!=TETHERING_WIFI)throw new AssertionError();}
+                    public TetheringRequest build(){return new TetheringRequest();}
+                }
+            }
+            public interface StartTetheringCallback {void onTetheringFailed(int code);}
+            public void startTethering(TetheringRequest req,Executor executor,StartTetheringCallback cb){
+                requests++;
+                if(reject)executor.execute(()->cb.onTetheringFailed(1));
+            }
+        }""",
+    "android/os/BatteryManager.java": """package android.os;
+        public class BatteryManager {
+            public static final int BATTERY_PROPERTY_CAPACITY=4;
+            public static int value,reads;
+            public int getIntProperty(int key){
+                if(key!=BATTERY_PROPERTY_CAPACITY)throw new AssertionError();
+                reads++;
+                return value;
+            }
+        }""",
     "android/content/Context.java": """package android.content;
         public class Context {
             public final SharedPreferences device=new SharedPreferences();
@@ -63,11 +124,17 @@ def main():
             f.write_text(source,encoding="utf-8")
             fixture_files.append(f)
         subprocess.run(["javac","-encoding","UTF-8","-d",str(scratch), *map(str, fixture_files),
+                        str(SRC/"common/StandbyBattery.java"),str(HERE/"StandbyBatteryTest.java"),
                         str(SRC/"control/BootPolicy.java"),str(SRC/"control/ServicePreferences.java"),str(HERE/"StandbyPolicyTest.java"),
+                        str(SRC/"device/HotspotControl.java"),str(HERE/"HotspotControlTest.java"),
+                        str(SRC/"control/BootHotspot.java"),str(HERE/"BootHotspotTest.java"),
                         str(SRC/"device/ScreenStandby.java"),str(HERE/"ScreenStandbyTest.java"),
                         str(SRC/"control/StandbyAlarm.java"),str(HERE/"StandbyAlarmTest.java"),
                         str(SRC/"control/ShutdownRequest.java"),str(HERE/"ShutdownRequestTest.java")],check=True)
+        subprocess.run(["java","-cp",str(scratch),"dev.lowlatency.remote.common.StandbyBatteryTest"],check=True)
         subprocess.run(["java","-cp",str(scratch),"dev.lowlatency.remote.control.StandbyPolicyTest"],check=True)
+        subprocess.run(["java","-cp",str(scratch),"dev.lowlatency.remote.device.HotspotControlTest"],check=True)
+        subprocess.run(["java","-cp",str(scratch),"dev.lowlatency.remote.control.BootHotspotTest"],check=True)
         subprocess.run(["java","-cp",str(scratch),"dev.lowlatency.remote.device.ScreenStandbyTest"],check=True)
         subprocess.run(["java","-cp",str(scratch),"dev.lowlatency.remote.control.StandbyAlarmTest"],check=True)
         subprocess.run(["java","-cp",str(scratch),"dev.lowlatency.remote.control.ShutdownRequestTest"],check=True)

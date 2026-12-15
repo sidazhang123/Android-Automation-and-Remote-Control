@@ -21,8 +21,10 @@ public final class StandbyPolicyTest {
     public static void main(String[] args)throws Exception{
         process(10);
         Context fresh=new Context();
+        check(ServicePreferences.hotspotOnBoot(fresh),"hotspot defaults on under automatic boot");
         check(!ServicePreferences.auto(fresh),"new installations default off");
         ServicePreferences.runtime(fresh,true);
+        check(!ServicePreferences.claimBootHotspot(fresh),"manual enable alone cannot claim hotspot");
         check(!ServicePreferences.auto(fresh),"first explicit enable preserves off");
         check(ServicePreferences.reconcile(fresh,true),"same-boot unlock preserves explicit enable");
         process(11);
@@ -30,8 +32,12 @@ public final class StandbyPolicyTest {
         ServicePreferences.setAuto(fresh,true);
         check(!ServicePreferences.reconcile(fresh,true),"choosing next boot does not enable current boot");
         process(12);
+        check(!ServicePreferences.claimBootHotspot(fresh),"boot must be reconciled first");
         check(ServicePreferences.reconcile(fresh,true),"LOCKED_BOOT_COMPLETED applies next boot intent");
+        check(ServicePreferences.claimBootHotspot(fresh),"first automatic start claims hotspot");
+        process(12);
         check(ServicePreferences.reconcile(fresh,true),"duplicate boot stays enabled");
+        check(!ServicePreferences.claimBootHotspot(fresh),"duplicate after process restart leaves hotspot alone");
         ServicePreferences.runtime(fresh,false);
         check(ServicePreferences.auto(fresh),"manual stop preserves independent boot option");
         check(!ServicePreferences.reconcile(fresh,true),"BOOT_COMPLETED after manual stop stays stopped");
@@ -40,9 +46,17 @@ public final class StandbyPolicyTest {
         check(!ServicePreferences.reconcile(fresh,false),"process restart after stop stays stopped");
         process(13);
         check(ServicePreferences.reconcile(fresh,true),"later real reboot enables again");
+        check(ServicePreferences.claimBootHotspot(fresh),"next boot gets a new hotspot opportunity");
+        ServicePreferences.setHotspotOnBoot(fresh,false);
+        process(14);
+        check(ServicePreferences.reconcile(fresh,true)&&!ServicePreferences.claimBootHotspot(fresh),"opt out preserves remote boot");
+        ServicePreferences.setHotspotOnBoot(fresh,true);
+        ServicePreferences.runtime(fresh,false);
+        check(!ServicePreferences.claimBootHotspot(fresh),"manual stop blocks pending hotspot work");
+        ServicePreferences.runtime(fresh,true);
         ServicePreferences.setAuto(fresh,false);
         check(ServicePreferences.reconcile(fresh,false),"disabling future boot does not interrupt active runtime");
-        process(14);
+        process(15);
         check(!ServicePreferences.reconcile(fresh,true),"later real boot honors changed preference");
 
         Context oldOn=new Context();
@@ -91,6 +105,7 @@ public final class StandbyPolicyTest {
         ServicePreferences.runtime(oldOn,false);
         check(!ServicePreferences.reconcile(oldOn,true),"unknown epoch cannot resurrect a stopped service");
         ServicePreferences.runtime(oldOn,true);
+        check(!ServicePreferences.claimBootHotspot(oldOn),"unknown epoch cannot claim hotspot");
         check(ServicePreferences.reconcile(oldOn,false),"explicit legal start does not need boot count");
 
         check(!BootPolicy.protectsOwner(false,false,false),"ordinary pages allow a paired session");

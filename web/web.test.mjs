@@ -256,7 +256,25 @@ test("late frames that catch up before the sender settles need no tail refresh",
   assert.equal(recovery.next(10000), null);
 });
 import { Sha256, FileTransfer, validName } from "./files.mjs";
-import { parsePairCode, pairedTarget, deviceAvailability } from "./pairing.mjs";
+import { parsePairCode, pairedTarget, deviceAvailability, deviceReport } from "./pairing.mjs";
+
+// 配对设备待机或刚上线时显示带时刻的电量，旧设备与缺失读数沿用原说明。
+test("battery belongs to a particular device report, including zero and full charge", () => {
+  const sample = {availability:"wakeable",standbySeenAt:1234,batteryAt:1234,batteryPercent:0};
+  const report = fields => deviceReport({...sample, ...fields}, date => String(date.getTime()));
+  assert.equal(report({}), "最近待机报告 1234000 · 电量 0%。");
+  assert.equal(report({batteryPercent:100}), "最近待机报告 1234000 · 电量 100%。");
+  assert.equal(report({availability:"connectable",standbySeenAt:undefined,batteryPercent:61}),
+    "手机已连上协调服务。最近报告 1234000 · 电量 61%。");
+  for (const batteryPercent of [null,undefined,NaN,-1,101,0.5,"77"]) {
+    assert.equal(report({batteryPercent}), "最近待机报告 1234000。");
+  }
+  for (const batteryAt of [undefined,0,1233,Number.MAX_SAFE_INTEGER]) {
+    assert.equal(report({batteryAt}), "最近待机报告 1234000。");
+  }
+  assert.doesNotMatch(report({availability:"offline"}), /电量/);
+  assert.equal(report({availability:"connectable",batteryAt:0}), "手机已连上协调服务。");
+});
 
 test("letterbox, portrait, edge capture and zero-sized video", () => {
   const r = { left: 0, top: 0, width: 600, height: 400 };

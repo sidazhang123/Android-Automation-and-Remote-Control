@@ -1,3 +1,4 @@
+// 通过临时协调器验证设备可用性、唤醒报告排序、配对隔离与电量快照的生命周期。
 package main
 
 import (
@@ -132,7 +133,7 @@ func TestAvailabilityMigrationExpiryAndRestart(t *testing.T) {
 	now := time.Now()
 	apply := func(mode string, revision int64, at time.Time, valid bool) {
 		t.Helper()
-		got, err := s.standbyEvent(id, mode, revision, at)
+		got, err := s.standbyEvent(id, standbyEvent{Standby: mode, Revision: revision}, at)
 		if err != nil || got != valid {
 			t.Fatal(mode, revision, got, err)
 		}
@@ -159,4 +160,127 @@ func TestAvailabilityMigrationExpiryAndRestart(t *testing.T) {
 	apply("check", 0, now, true)
 	apply("enter", 20, now, false)
 	view("wakeable")
+}
+
+// TestStandbyBattery 走手机的两种上报格式，覆盖电量边界、重复和乱序报告、无读数、重连、停止和配对隔离。
+func TestStandbyBattery(t *testing.T) {
+	f := setup(t)
+	_, token, owner := f.pair()
+	_, _, other := f.pair()
+	report := func(query string, body message, want int) {
+		t.Helper()
+		if n, out, _ := f.request("/api/device/wake-check"+query, token, "", body); n != want {
+			t.Fatal(query, body, n, out)
+		}
+	}
+	view := func(cookie, status string, percent int) int64 {
+		t.Helper()
+		n, out, _ := f.request("/api/devices", "", cookie, nil)
+		if n != 200 || len(out["devices"].([]any)) != 1 {
+			t.Fatal(n, out)
+		}
+		d := out["devices"].([]any)[0].(map[string]any)
+		if d["availability"] != status || (d["standbySeenAt"] != nil) != (status == "wakeable") {
+			t.Fatal(status, d)
+		}
+		p, haveP := d["batteryPercent"]
+		at, haveAt := d["batteryAt"]
+		if percent < 0 {
+			if haveP || haveAt {
+				t.Fatal("无读数时不应返回电量字段", d)
+			}
+			return 0
+		}
+		if p != float64(percent) || !haveAt || (status == "wakeable" && at != d["standbySeenAt"]) {
+			t.Fatal(percent, d)
+		}
+		return int64(at.(float64))
+	}
+	report("", message{}, 200)
+	view(owner, "wakeable", -1)
+	report("?batteryPercent=0", message{"standby": "enter", "revision": 1}, 200)
+	view(owner, "wakeable", 0)
+	view(other, "offline", -1)
+	for _, bad := range []string{"", "-1", "101", "256", "4.5", "zero", "2&batteryPercent=4"} {
+		report("?standby=check&revision=2&batteryPercent="+bad, message{}, 400)
+	}
+	report("?batteryPercent=80", message{"standby": "stop", "revision": 2}, 400)
+	report("", message{"standby": "enter", "revision": 2, "batteryPercent": 80}, 400)
+	view(owner, "wakeable", 0)
+	report("?standby=check&revision=2&batteryPercent=100", message{}, 200)
+	at := view(owner, "wakeable", 100)
+	report("?standby=check&revision=2&batteryPercent=1", message{}, 200)
+	report("", message{"standby": "stop", "revision": 1}, 200)
+	view(owner, "wakeable", 100)
+	header := http.Header{"Authorization": {"Bearer " + token}}
+	path := "ws" + strings.TrimPrefix(f.srv.URL, "http") + "/ws?standbyRevision=3"
+	c, _, err := websocket.DefaultDialer.Dial(path, header)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	gateBarrier(t, c)
+	if view(owner, "connectable", 100) != at {
+		t.Fatal("上线时不得刷新报告时间")
+	}
+	report("?standby=check&revision=4", message{}, 200)
+	view(owner, "wakeable", -1)
+	report("?standby=check&revision=5&batteryPercent=57", message{}, 200)
+	view(owner, "wakeable", 57)
+	report("", message{"standby": "stop", "revision": 6}, 200)
+	report("?standby=check&revision=5&batteryPercent=58", message{}, 200)
+	view(owner, "offline", -1)
+}
+
+// TestStandbyBatteryPersistence 在无电量表的旧库升级后验证过期、重放、事务回滚及重启后的时间戳。
+func TestStandbyBatteryPersistence(t *testing.T) {
+	f := setup(t)
+	id, _, owner := f.pair()
+	s := f.a.store
+	var path string
+	if err := s.db.QueryRow("SELECT file FROM pragma_database_list WHERE name='main'").Scan(&path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("DROP TABLE device_battery"); err != nil {
+		t.Fatal(err)
+	}
+	reopen := func() {
+		t.Helper()
+		if err := s.db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		fresh, err := openStore(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s = fresh
+		t.Cleanup(func() { fresh.db.Close() })
+	}
+	reopen()
+	now := time.Now()
+	value := 67
+	ev := standbyEvent{Standby: "check", Revision: 8, batteryPercent: &value}
+	if ok, err := s.standbyEvent(id, ev, now.Add(-standbyValidity)); err != nil || !ok {
+		t.Fatal(err)
+	}
+	if ok, err := s.standbyEvent(id, ev, now); err != nil || !ok {
+		t.Fatal(err)
+	}
+	if rows, err := s.list(digest(owner)); err != nil || len(rows) != 1 || rows[0].BatteryAt != 0 || rows[0].BatteryPercent != nil {
+		t.Fatal("相同修订号不能延长电量有效期", rows, err)
+	}
+	ev.Revision++
+	value = 101
+	if _, err := s.standbyEvent(id, ev, now); err == nil {
+		t.Fatal("越界读数应回滚整个事务")
+	}
+	value = 44
+	if ok, err := s.standbyEvent(id, ev, now); err != nil || !ok {
+		t.Fatal(err)
+	}
+	reopen()
+	rows, err := s.list(digest(owner))
+	if err != nil || len(rows) != 1 || rows[0].BatteryAt != now.Unix() || rows[0].BatteryPercent == nil || *rows[0].BatteryPercent != value {
+		t.Fatal("持久化的电量或报告时间不符", rows, err)
+	}
 }

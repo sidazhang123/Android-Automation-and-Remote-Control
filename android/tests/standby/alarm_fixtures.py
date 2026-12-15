@@ -5,7 +5,8 @@ ALARM_FIXTURES = {
     "android/os/Build.java": """package android.os; public class Build {
         public static class VERSION { public static int SDK_INT=33; }}""",
     "android/os/SystemClock.java": """package android.os; public class SystemClock {
-        public static long now=1000; public static long elapsedRealtime(){return now;} }""",
+        public static long now=1000; public static long elapsedRealtime(){return now;}
+        public static void sleep(long millis){now+=millis;} }""",
     "android/os/PowerManager.java": """package android.os; public class PowerManager {
         public static final int PARTIAL_WAKE_LOCK=1;
         public WakeLock newWakeLock(int flag,String name){return new WakeLock();}

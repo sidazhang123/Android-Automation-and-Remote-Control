@@ -31,6 +31,8 @@ import java.util.concurrent.*;
 /** 前台远控与自动化的生命周期入口，统一维护信令和待机转换。 */
 public class AgentService extends Service {
     private static final String AUTOMATION="dev.lowlatency.remote.AUTOMATION";
+    private static final String BOOT_START="dev.lowlatency.remote.BOOT_START";
+    private Thread hotspotWorker;
     private static final String PULL="pull";
     private volatile PowerCoordinator power;
     private volatile boolean initialized;
@@ -171,6 +173,9 @@ public class AgentService extends Service {
         if(!notificationsAllowed(c))throw new StartRequirement("请在手机端允许远控运行状态通知");
     }
     private static boolean requestStart(Context c,boolean retryConnection){
+        return requestStart(c,retryConnection,false);
+    }
+    private static boolean requestStart(Context c,boolean retryConnection,boolean boot){
         AgentService service=current;
         if(service!=null&&!service.dying&&!service.stopping){
             if(retryConnection)service.post(()->{if(service.socket==null)service.connect();});
@@ -178,7 +183,9 @@ public class AgentService extends Service {
         }
         long now=SystemClock.elapsedRealtime();
         if(now<startPendingUntil)return false;
-        c.startForegroundService(new Intent(c,AgentService.class));
+        Intent start=new Intent(c,AgentService.class);
+        if(boot)start.setAction(BOOT_START);
+        c.startForegroundService(start);
         startPendingUntil=now+10000;return true;
     }
     private static String recordStartFailure(Context context,RuntimeException failure,EventLog.Event event){
@@ -203,8 +210,9 @@ public class AgentService extends Service {
             if(!ServicePreferences.reconcile(c,true))return;
             checkStart(c);
             if(StandbyAlarm.restoreSleeping(c,false))return;
-            if(requestStart(c,true)){
-                if(ServicePreferences.auto(c))AutomationScheduler.boot(c);
+            boolean auto=ServicePreferences.auto(c);
+            if(requestStart(c,true,auto)){
+                if(auto)AutomationScheduler.boot(c);
                 EventLog.record(c,EventLog.Event.BOOT_START);
             }
         }catch(RuntimeException restricted){
@@ -316,6 +324,10 @@ public class AgentService extends Service {
         // 系统在服务退出与进程回收的交界重建时，继续已登记的深待机。
         if(i==null&&StandbyAlarm.ticket(this)>0){stopSelf();return START_NOT_STICKY;}
         stopping=false;stoppedByOwner=false;
+        if(i!=null&&BOOT_START.equals(i.getAction())){
+            hotspotWorker=new Thread(()->BootHotspot.run(this,()->current==this&&!dying&&!stopping),"boot-hotspot");
+            hotspotWorker.start();
+        }
         boolean automation=i==null?AutomationScheduler.enabled(this):AUTOMATION.equals(i.getAction());
         if(automation&&i!=null&&i.getBooleanExtra(PULL,false))power.pull();
         power.refresh();
@@ -634,6 +646,7 @@ public class AgentService extends Service {
     public void onDestroy(){
         stopWatchingUnlock();
         dying=true;if(power!=null)power.close();if(active)WakeGate.cancel();releaseScreen();if(current==this)current=null;
+        if(hotspotWorker!=null)hotspotWorker.interrupt();
         online=false;active=false;projection=null;EventLog.record(this,EventLog.Event.SERVICE_STOPPED);
         serial.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
         serial.execute(()->{cancelHandshakeTimeout();

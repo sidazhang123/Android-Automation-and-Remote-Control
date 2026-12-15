@@ -138,6 +138,12 @@ final class AutomationRunner implements AutomationContext.Reporter {
                     }
                     String saved=successCommitted?"success":AutomationScheduler.finish(service,job.runId,state,text);
                     if(saved!=null)hint(name+" · "+("success".equals(saved)?"完成":"cancelled".equals(saved)?"已停止":"失败"));
+                    // 以调度器实际保存的终态为准，停止、重试和成功后的清理异常都不发送失败通知。
+                    if(module!=null && "failed".equals(saved)){
+                        try{module.onFailure(service.getApplicationContext());}
+                        catch(InterruptedException stopped){Thread.currentThread().interrupt();}
+                        catch(RuntimeException unavailable){/* 通知失败不影响已保存的终态或下一任务。 */}
+                    }
                 } finally { complete.run(); }
             }
         }

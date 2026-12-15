@@ -14,6 +14,8 @@ public final class EventLog {
         ENABLE_REQUESTED("已请求启用远控"), STOP_REQUESTED("已请求停止远控"),
         SERVICE_STARTED("远控服务已启动"), SERVICE_STOPPED("远控服务已停止"),
         BOOT_START("因系统启动而启用远控"), BOOT_BLOCKED("系统限制了开机启动"),
+        HOTSPOT_READY("开机时个人热点已开启"), HOTSPOT_STARTED("开机后已打开个人热点"),
+        HOTSPOT_FAILED("开机时未能确认个人热点已开启，请检查 Root 授权和系统热点设置"),
         APP_OPEN_RESTORE("打开应用时恢复远控服务"), UPDATE_RESTORE("应用更新后恢复远控服务"),
         START_FAILED("系统未能启动远控服务"), BACKGROUND_START_REJECTED("Android 拒绝从后台启动前台服务"),
         COORDINATOR_ONLINE("已连接协调服务"),

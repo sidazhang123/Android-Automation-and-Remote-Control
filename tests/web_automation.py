@@ -112,12 +112,14 @@ async def verify_automation(browser, origin, enrollment):
 
     try:
         await sync()
-        await post("wake-check", standby="enter", revision=1)
+        await post("wake-check?batteryPercent=73", standby="enter", revision=1)
         code=(await post("pairing"))["code"]
         res=await control.request.post(origin+"/api/pair",headers={"Origin":origin},data={"code":code})
         assert res.ok
         await page.goto(origin)
         await check_layout(page, LINK)
+        report = page.locator("#devices .device-detail")
+        assert "最近待机报告" in await report.inner_text() and "电量 73%" in await report.inner_text()
         await page.locator(LINK).click()
         await page.locator("#automation-start").click()
         await page.locator("#automation-orders button").get_by_text("撤销").click()
@@ -125,7 +127,7 @@ async def verify_automation(browser, origin, enrollment):
         assert await sync() == []
         await page.locator("#automation-start").click()
         await eventually(page, "document.querySelector('#automation-orders').textContent.includes('等待领取')")
-        assert (await post("wake-check",standby="check",revision=2))["automationPending"]
+        assert (await post("wake-check?standby=check&revision=2&batteryPercent=72"))["automationPending"]
         task, = await sync()
         assert task["moduleId"] == module["id"]
         await page.locator("#automation-close").click()
@@ -153,6 +155,7 @@ async def verify_automation(browser, origin, enrollment):
                 await page.reload()
                 await check_summaries(page, module, first)
                 await check_layout(page, LINK)
+                assert "电量 72%" in await report.inner_text() and "已连上" in await report.inner_text()
                 await page.locator("[data-device-id]").click()
                 await eventually(page,LIVE)
                 await page.locator("#open-tools").click()

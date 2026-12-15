@@ -1,4 +1,4 @@
-# 手机自动化流程 · 0.4.6
+# 手机自动化流程 · 0.4.9
 
 流程随 Android App 编译，**手机决定启停、计划和执行**。网页可以手动启动内置流程、撤回未领取请求、停止当前流程和查看报告。协调服务只保存设备目录、待领命令和近期图文。设备断网仍能执行已有的本机计划。
 
@@ -110,6 +110,8 @@ public final class ColorCheck implements AutomationModule {
 | `ctx.report(文字, 进度)`、`ctx.reportImage(文字, bitmap)` | 进度 0～100，可省略。只有显式传入的图片才会上报。先裁掉敏感内容，调用结束后自行回收位图 |
 
 [PowerCoordinator](../android/app/src/main/java/dev/lowlatency/remote/automation/PowerCoordinator.java) 管理单调时钟、CPU 锁和运行器。[AutomationRunner](../android/app/src/main/java/dev/lowlatency/remote/automation/AutomationRunner.java) 处理唤屏、无凭据解锁、开始和结束提示、超时和资源回收。模块无需自行拉起前台服务、持锁或创建录屏会话。
+
+需要在执行失败后发通知的模块可实现 `onFailure(Context)`。运行器在释放屏幕资源且调度器保存 `failed` 后，才在工作线程调用一次，包含运行超时。回调应限制耗时，不能再操作屏幕。内部重试、成功、取消、跳过和进程中断不会触发该回调。
 
 [ScreenCaptureService](../android/app/src/main/java/dev/lowlatency/remote/device/ScreenCaptureService.java) 让远控编码器和自动化订阅同一个 Root 镜像。流程运行期间保持采集分辨率，远控画质可单独调整。结束任一方只释放自己的订阅和触点。人工和流程都能输入，同屏触点可能组成多指手势，焦点也可能被改变。模块应在关键步骤前重新检查画面。框架提供实时帧和截图。
 

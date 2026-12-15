@@ -10,7 +10,7 @@ import {
 } from "./rtc.mjs?v=relay-gate-1";
 import { setupAutomation } from "./automation.mjs?v=2";
 import { FileTransfer, validName } from "./files.mjs";
-import { parsePairCode, pairedTarget, deviceAvailability } from "./pairing.mjs?v=availability-1";
+import { parsePairCode, pairedTarget, deviceAvailability, deviceReport } from "./pairing.mjs?v=battery-1";
 import { DirectCheck } from "./direct-check.mjs";
 import { setupWakeNotifications } from "./wake-push.mjs?v=notify-button-1";
 import { createActivityLog, localTime } from "./activity-log.mjs?v=console-log-2";
@@ -383,7 +383,7 @@ function renderDevices(items) {
     detail.className = "device-detail";
     detail.id = "availability-" + d.id;
     b.setAttribute("aria-describedby", detail.id);
-    detail.textContent = "手机已连上协调服务。";
+    detail.textContent = deviceReport(d, localTime);
     if (!connectable) {
       const label = pending ? "取消唤醒" : standby ? "登记唤醒" : "尝试登记";
       const action = makeButton(label, () => changeWake(d, pending));
@@ -391,9 +391,6 @@ function renderDevices(items) {
       action.disabled = deviceListStale || wakeChanges.has(d.id);
       action.setAttribute("aria-label", label + " " + (d.name || d.id));
       row.append(action);
-      detail.textContent = standby && Number.isSafeInteger(d.standbySeenAt) && d.standbySeenAt > 0
-        ? "最近待机报告 " + localTime(new Date(d.standbySeenAt * 1000)) + "。"
-        : standby ? "近期收到手机的待机信号。" : "近期未收到待机信号，无法确认手机是否关机。";
       if (pending) detail.textContent += " 唤醒登记有效至 " + localTime(new Date(d.wakeExpiresAt * 1000)) + "。";
       action.setAttribute("aria-describedby", detail.id);
     }

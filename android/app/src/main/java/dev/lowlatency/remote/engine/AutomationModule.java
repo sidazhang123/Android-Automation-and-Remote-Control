@@ -10,4 +10,6 @@ public interface AutomationModule {
     String description();
     /** 在单独的执行线程运行，必须响应上下文取消和线程中断。 */
     AutomationResult run(AutomationContext ctx) throws Exception;
+    /** 仅在调度器已记录最终失败后调用一次。只能做有时限的通知，不再持有本轮屏幕及任务资源。 */
+    default void onFailure(android.content.Context application) throws InterruptedException {}
 }

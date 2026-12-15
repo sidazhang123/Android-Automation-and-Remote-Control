@@ -7,6 +7,7 @@ import dev.lowlatency.remote.common.EventLog;
 import dev.lowlatency.remote.common.Store;
 import dev.lowlatency.remote.control.AgentService;
 import dev.lowlatency.remote.control.OwnerScreen;
+import dev.lowlatency.remote.control.ServicePreferences;
 import dev.lowlatency.remote.device.RootBridge;
 
 import android.Manifest;
@@ -261,10 +262,20 @@ public class MainActivity extends Activity {
         CheckBox boot=new CheckBox(this);boot.setText("开机时自动启用远控");panel.addView(boot);
         boot.setFilterTouchesWhenObscured(true);
         boot.setChecked(AgentService.autoStartOnBoot(this));
+        CheckBox hotspot=new CheckBox(this);hotspot.setText("开机自启时打开个人热点");panel.addView(hotspot);
+        hotspot.setFilterTouchesWhenObscured(true);
+        hotspot.setChecked(ServicePreferences.hotspotOnBoot(this));
+        hotspot.setEnabled(boot.isChecked());
+        hotspot.setOnClickListener(v->{
+            if(!ownerCanChange()){hotspot.setChecked(ServicePreferences.hotspotOnBoot(this));return;}
+            ServicePreferences.setHotspotOnBoot(this,hotspot.isChecked());
+        });
+        label(panel,"沿用系统热点名称和密码。需要 Root，每次开机只执行一次。",14);
         boot.setOnClickListener(v->{
             boolean on=boot.isChecked();
             if(!ownerCanChange()){boot.setChecked(AgentService.autoStartOnBoot(this));return;}
             AgentService.setAutoStartOnBoot(this,on);
+            hotspot.setEnabled(on);
             render();
         });
         section("系统权限");

@@ -112,10 +112,8 @@ public final class Enrollment {
         try {
             // Historical coordinators accept {} and ignore the query. They reject enter/stop
             // as unknown fields, so a stop can never consume a wake request on those versions.
-            String path="/api/device/wake-check";
-            JSONObject body=new JSONObject();
-            if(check)path+="?standby=check&revision="+revision;
-            else body=Json.of("standby",event,"revision",revision);
+            String path=StandbyBattery.path(context,event,revision);
+            JSONObject body=check?new JSONObject():Json.of("standby",event,"revision",revision);
             JSONObject response=Http.post(origin(context),path,token,body,3500,true);
             // 两个请求可以同时存在，单独的自动化命令不延长快速重连窗口。
             return (response.getBoolean("pending")?1:0)|(response.optBoolean("automationPending")?2:0);

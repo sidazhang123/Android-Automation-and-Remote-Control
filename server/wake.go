@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 )
@@ -16,14 +17,17 @@ const wakeLifetime = 30 * time.Minute
 const standbyValidity = 30 * time.Minute
 
 type standbyEvent struct {
-	Standby  string `json:"standby"`
-	Revision int64  `json:"revision"`
+	Standby        string `json:"standby"`
+	Revision       int64  `json:"revision"`
+	batteryPercent *int
 }
 
-// The unchanged {} body also works on older servers. New clients put check ordering
-// in the query, while enter and stop use a body older servers safely reject.
+// parse 保留旧版检查的空请求体。电量只从查询参数读取，缺省表示设备本轮没有可用读数。
 func (ev *standbyEvent) parse(r *http.Request) bool {
-	q := r.URL.Query()
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return false
+	}
 	if q.Has("standby") || q.Has("revision") {
 		if ev.Standby != "" || ev.Revision != 0 || q.Get("standby") != "check" || len(q["revision"]) != 1 || len(q["standby"]) != 1 {
 			return false
@@ -34,6 +38,14 @@ func (ev *standbyEvent) parse(r *http.Request) bool {
 		}
 		ev.Standby, ev.Revision = "check", n
 	}
+	if q.Has("batteryPercent") {
+		value, err := strconv.ParseUint(q.Get("batteryPercent"), 10, 8)
+		if len(q["batteryPercent"]) != 1 || ev.Standby == "stop" || err != nil || value > 100 {
+			return false
+		}
+		percent := int(value)
+		ev.batteryPercent = &percent
+	}
 	if ev.Standby == "" && ev.Revision == 0 {
 		ev.Standby = "check"
 		return true
@@ -41,39 +53,54 @@ func (ev *standbyEvent) parse(r *http.Request) bool {
 	return ev.Revision > 0 && (ev.Standby == "enter" || ev.Standby == "check" || ev.Standby == "stop")
 }
 
-// Caller holds hub.mu, including across WSS attach. A retry of the same declaration
-// can observe pending work but cannot extend evidence. Persist inactive revisions
-// so delayed packets cannot resurrect standby after stop, reconnect, or restart.
-func (s *store) standbyEvent(id, mode string, revision int64, now time.Time) (bool, error) {
+// standbyEvent 持有 hub.mu 时调用。仅新报告能在同一事务更新待机记录和电量，重试只能重复查询待领工作。
+func (s *store) standbyEvent(id string, ev standbyEvent, now time.Time) (bool, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	mode, revision := ev.Standby, ev.Revision
 	seen := int64(0)
 	if mode == "enter" || mode == "check" {
 		seen = now.Unix()
 	}
+	var result sql.Result
 	if revision == 0 {
-		// A real legacy connection enables old-style checks after a downgrade.
-		// Preserve the numeric fence against delayed packets from the newer build.
-		result, err := s.db.Exec(`INSERT INTO device_standby(device,revision,mode,seen_at,changed_ns) VALUES(?,0,'legacy',?,?)
+		// 降级后由旧版信令连接恢复旧式检查，同时保留此前的修订序号以拦截迟到消息。
+		result, err = tx.Exec(`INSERT INTO device_standby(device,revision,mode,seen_at,changed_ns) VALUES(?,0,'legacy',?,?)
 			ON CONFLICT(device) DO UPDATE SET mode='legacy',seen_at=excluded.seen_at,changed_ns=excluded.changed_ns
 			WHERE ?='connected' OR (device_standby.mode='legacy' AND device_standby.changed_ns<=excluded.changed_ns)`, id, seen, now.UnixNano(), mode)
-		if err != nil {
-			return false, err
-		}
-		n, err := result.RowsAffected()
-		return n != 0, err
+	} else {
+		result, err = tx.Exec(`INSERT INTO device_standby(device,revision,mode,seen_at,changed_ns) VALUES(?,?,?,?,?)
+			ON CONFLICT(device) DO UPDATE SET revision=excluded.revision,mode=excluded.mode,seen_at=excluded.seen_at,changed_ns=excluded.changed_ns
+			WHERE device_standby.revision<excluded.revision`, id, revision, mode, seen, now.UnixNano())
 	}
-	result, err := s.db.Exec(`INSERT INTO device_standby(device,revision,mode,seen_at,changed_ns) VALUES(?,?,?,?,?)
-		ON CONFLICT(device) DO UPDATE SET revision=excluded.revision,mode=excluded.mode,seen_at=excluded.seen_at,changed_ns=excluded.changed_ns
-		WHERE device_standby.revision<excluded.revision`, id, revision, mode, seen, now.UnixNano())
 	if err != nil {
 		return false, err
 	}
 	changed, err := result.RowsAffected()
-	if err != nil || changed != 0 {
-		return changed != 0, err
+	if err != nil || (changed == 0 && revision == 0) {
+		return false, err
 	}
-	var same bool
-	err = s.db.QueryRow("SELECT revision=? AND mode=? FROM device_standby WHERE device=?", revision, mode, id).Scan(&same)
-	return same, err
+	if changed == 0 {
+		var same bool
+		err = tx.QueryRow("SELECT revision=? AND mode=? FROM device_standby WHERE device=?", revision, mode, id).Scan(&same)
+		return same, err
+	}
+	// 上线后仍显示最近报告的电量。停止或新报告无读数时移除快照，避免将旧电量与新时间拼接。
+	if mode != "connected" {
+		if ev.batteryPercent == nil {
+			_, err = tx.Exec("DELETE FROM device_battery WHERE device=?", id)
+		} else {
+			_, err = tx.Exec(`INSERT INTO device_battery(device,percent,reported_at) VALUES(?,?,?)
+				ON CONFLICT(device) DO UPDATE SET percent=excluded.percent,reported_at=excluded.reported_at`, id, *ev.batteryPercent, seen)
+		}
+		if err != nil {
+			return false, err
+		}
+	}
+	return true, tx.Commit()
 }
 
 // setWake 在同一事务验证授权并修改这一浏览器的请求。返回零表示已经取消。
@@ -210,7 +237,7 @@ func (h *hub) standbyCheck(id string, input standbyEvent, received time.Time) (b
 	if input.Revision == 0 && online != nil {
 		return false, false, nil
 	}
-	current, err := h.store.standbyEvent(id, input.Standby, input.Revision, received)
+	current, err := h.store.standbyEvent(id, input, received)
 	if err != nil || !current {
 		return false, false, err
 	}
