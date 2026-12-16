@@ -77,6 +77,13 @@ public final class AutomationScheduler {
                 cache.running = null;
             }
         }
+        if (boot != BootPolicy.UNKNOWN && cache.boot == boot && cache.bootStart >= 0
+                && cache.bootDay == Long.MIN_VALUE) {
+            // 旧存档只有开机自启的单调时钟起点，同一次开机升级时补出原日期，避免今天重启再跑。
+            long startedAt = calendar.millis() - (SystemClock.elapsedRealtime() - cache.bootStart);
+            cache.bootDay = date(startedAt, ZoneId.systemDefault()).toEpochDay();
+            cache.dirty = true;
+        }
         if (boot != BootPolicy.UNKNOWN && cache.boot != boot) {
             if (cache.boot != BootPolicy.UNKNOWN || cache.enabled || !cache.queue.isEmpty())
                 changeBoot(cache, calendar.millis(), SystemClock.elapsedRealtime());
@@ -120,19 +127,23 @@ public final class AutomationScheduler {
     /** 进程首次启动时恢复持久状态，重复调用不会中断本进程正在运行的任务。 */
     public static synchronized void recover(Context c) { data(c); }
 
-    /** 仅由开机自动启用入口调用。同一次开机只固定一组目标，重复广播或后续编辑不重新抽取。 */
+    /** 按开机自启时的手机日期判断是否首次，所有计划共享同一判断，延时跨日和任务结果不改变日期。 */
     public static synchronized void boot(Context c) {
         AutomationJournal data = data(c);
         if (data.boot == BootPolicy.UNKNOWN || data.bootStart >= 0 || data.unreadable) return;
+        long now = calendar.millis();
+        long today = date(now, ZoneId.systemDefault()).toEpochDay();
+        boolean firstBoot = data.bootDay != today;
+        data.bootDay = today;
         data.bootStart = SystemClock.elapsedRealtime();
         data.dirty = true;
         if (!active(c, data)) {
             save(c, data);
             return;
         }
-        long now = calendar.millis();
         for (AutomationPlan plan : data.plans.values()) {
             if (!plan.enabled || !AutomationPlan.BOOT.equals(plan.trigger)) continue;
+            if (plan.firstBootOnly && !firstBoot) continue;
             long seconds = plan.sampleSeconds();
             data.bootSeconds.put(plan.id, seconds);
             schedule(data, plan, now, data.bootStart, seconds * 1000, "开机自启后 " + seconds + " 秒运行");

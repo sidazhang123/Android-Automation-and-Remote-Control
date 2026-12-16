@@ -17,13 +17,19 @@ import java.util.concurrent.ThreadLocalRandom;
 final class AutomationPlan {
     static final String BOOT = "boot", DAILY = "daily", AFTER = "after";
     final String id, moduleId, trigger, predecessor;
-    final boolean enabled, includeFailure;
+    final boolean enabled, includeFailure, firstBootOnly;
     // 开机为区间起止分钟，每日为从午夜算起的分钟，跟随为前序结束后的分钟。
     final int minutes, endMinutes;
 
-    /** 构造并校验计划。无关字段统一清空，防止更换触发方式后残留旧参数。 */
+    /** 没有指定每日首次限制的计划沿用每次开机触发的默认行为。 */
     AutomationPlan(String id, String moduleId, boolean enabled, String trigger, int minutes,
                    int endMinutes, String predecessor, boolean includeFailure) {
+        this(id, moduleId, enabled, trigger, minutes, endMinutes, predecessor, includeFailure, false);
+    }
+
+    /** 构造并校验计划。无关字段统一清空，防止更换触发方式后残留旧参数。 */
+    AutomationPlan(String id, String moduleId, boolean enabled, String trigger, int minutes,
+                   int endMinutes, String predecessor, boolean includeFailure, boolean firstBootOnly) {
         if (id.isEmpty() || moduleId.isEmpty()) throw new IllegalArgumentException("缺少计划或流程标识");
         switch (trigger) {
             case BOOT:
@@ -49,11 +55,12 @@ final class AutomationPlan {
         this.endMinutes = BOOT.equals(trigger) ? endMinutes : minutes;
         this.predecessor = AFTER.equals(trigger) ? predecessor : "";
         this.includeFailure = AFTER.equals(trigger) && includeFailure;
+        this.firstBootOnly = BOOT.equals(trigger) && firstBootOnly;
     }
 
     /** 只更改启停状态，保留计划标识和全部有效参数。 */
     AutomationPlan toggle() {
-        return new AutomationPlan(id, moduleId, !enabled, trigger, minutes, endMinutes, predecessor, includeFailure);
+        return new AutomationPlan(id, moduleId, !enabled, trigger, minutes, endMinutes, predecessor, includeFailure, firstBootOnly);
     }
 
     /** 更新单条边前，沿现有跟随链查找返回前序的路径；停用的边也不能形成潜在环。 */
@@ -93,7 +100,8 @@ final class AutomationPlan {
     /** 将有效计划转换为面向用户的文字，跟随计划的前序名称由注册表提供。 */
     String describe(String previousName) {
         if (BOOT.equals(trigger)) return "开机自启后 " + minutes +
-            (minutes == endMinutes ? "" : "～" + endMinutes) + " 分钟" + (minutes == endMinutes ? "" : "内随机");
+            (minutes == endMinutes ? "" : "～" + endMinutes) + " 分钟" + (minutes == endMinutes ? "" : "内随机") +
+            (firstBootOnly ? " · 仅每天首次开机" : "");
         if (DAILY.equals(trigger)) return "每天 " + hhmm(minutes);
         return "「" + previousName + "」" + (includeFailure ? "成功或失败后" : "成功后") +
             (minutes == 0 ? "立即运行" : " " + minutes + " 分钟运行");

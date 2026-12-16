@@ -7,6 +7,9 @@
 | 目标 | [ImageInspector](../android/app/src/main/java/dev/lowlatency/remote/device/ImageInspector.java) 调用 | 返回值 |
 | --- | --- | --- |
 | 查找位置，像素尺寸固定，要求颜色或透明通配 | `findTemplate(frame, template, region, tolerance)` | 首个命中的 Rect 或 null |
+| 提取透明文字或图标的有效像素 | `prepareMaskedTemplate(template)` | 可跨帧复用的 MaskedTemplate |
+| 查找同尺寸目标，允许部分像素有色差 | `findMaskedTemplate(frame, pattern, region, maxError)` | 误差最小的 Match 或 null |
+| 查找多处同尺寸目标 | `findAllMaskedTemplates(frame, pattern, region, maxError, limit)` | 去重后至多 limit 个 Match，未命中返回空列表 |
 | 已知一个字段或图标的大致区域，允许字号、缩放或压缩变化 | `matchesSimilar(frame, template, region)` | 整个区域内容是否相符 |
 | 等待这个字段呈现目标内容 | `waitForSimilar(template, region, timeoutMs)` | 匹配后返回，超时抛 TimeoutException，取消向外传播 |
 
@@ -27,7 +30,40 @@ try {
 
 同一帧要核对多个字段时，可自行取一次 `ctx.screen().capture()`，对每个字段调用 `ctx.vision().matchesSimilar(frame, expected, field)`，最后回收这帧。图检在本机执行，不主动提交图片。
 
-## 方法和来源
+## 用透明模板定位重复目标
+
+将文字或图标以原始尺寸保存为带透明通道的 PNG。保留需要比较的笔画和轮廓，把可能变化的背景设为全透明。完整模板含透明边距，须能放进搜索区域。模板位图预处理后即可回收。
+
+```java
+// 只比较指定列。匹配结果使用整帧坐标，可直接与同帧其他区域核对。
+Bitmap label = ctx.template(R.raw.label);
+MaskedTemplate pattern;
+try {
+    pattern = ctx.vision().prepareMaskedTemplate(label);
+} finally {
+    label.recycle();
+}
+Bitmap frame = ctx.screen().capture();
+try {
+    Rect column = new Rect(700, 450, 960, 1800);
+    List<MaskedTemplate.Match> hits =
+        ctx.vision().findAllMaskedTemplates(frame, pattern, column, 16, 12);
+    for (MaskedTemplate.Match hit : hits) {
+        ctx.report("匹配位置 (" + hit.x + ", " + hit.y + ")，误差 " + hit.error);
+    }
+} finally {
+    frame.recycle();
+}
+```
+
+[MaskedTemplate](../android/app/src/main/java/dev/lowlatency/remote/device/MaskedTemplate.java) 采用与 [OpenCV 掩膜平方差](https://docs.opencv.org/4.x/de/da9/tutorial_template_matching.html) 类似的逐位置比较方式。这里直接以模板 alpha 作为每个像素的权重，分数为 `sqrt(Σ alpha × (ΔR² + ΔG² + ΔB²) / (3 × Σ alpha))`。透明像素不参与计算，全透明模板无效。累计误差已超出允许上限时提前结束当前位置的比较。
+
+- `maxError` 为 0 至 255 之间的均方根误差上限，越小越严格。示例中的 16 需要用同设备上的正反样本校准。即使单个像素色差较大，只要整体分数达标，也可能命中。
+- `x, y` 是模板左上角，`width, height` 包含透明边距。结果按误差、纵坐标、横坐标升序排列。每选出一个目标，横纵距离均不超过模板半宽和半高的其他候选会被排除。需要从上到下处理时，请按纵坐标选择并在页面变化后重新取帧。
+- 对相似短词或纯色区域，应限制搜索位置并额外核对页面。单个最低误差无法保证目标唯一。这里不做缩放或 OCR，其他尺度需重新准备模板。
+- 多模板共用一帧原始 ARGB 数组时，可直接使用 `MaskedTemplate.prepare(argb, width, height)` 和 `pattern.findAll(frame, width, height, left, top, right, bottom, maxError, limit)`。坐标右、下界不包含在内。数组使用未预乘 RGB，搜索期间请保持输入只读。纯数组接口只检查线程中断，使用执行上下文时优先通过图检入口同时检查授权。
+
+## 轮廓匹配的方法和来源
 
 - 调研了 [Airtest 多尺度搜索](https://airtest.readthedocs.io/en/latest/_modules/airtest/aircv/multiscale_template_matching.html)。这里给定单个目标区域，直接按行和局部字块的前景范围换算尺度，避免为每个缩放比例都生成整张位图。字号变化可能让字符重新排布，因此分割只选双方均存在的投影空隙。
 - 参考 [Leptonica 字符分类器的窗口 Hausdorff 检验](https://github.com/DanBloomberg/leptonica/blob/master/src/jbclass.c)，把每个字块的强笔画像素中心映射到另一张图，在局部 3 × 3 邻域寻找笔画支持，再交换方向检查。这样增笔、少笔都能单独否决匹配。结合相对行高、行宽及笔画的横向分布，降低拉伸后 `0` 和 `O` 重合的风险。

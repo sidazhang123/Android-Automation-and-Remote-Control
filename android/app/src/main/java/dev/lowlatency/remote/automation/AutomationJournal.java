@@ -29,6 +29,8 @@ final class AutomationJournal {
     boolean enabled, dirty, unreadable;
     int boot = BootPolicy.UNKNOWN;
     long bootStart = -1;
+    // 最近一次开机自启的手机本地日期。跨重启保留，与本次开机的单调时钟起点分开。
+    long bootDay = Long.MIN_VALUE;
     Job running;
     // 只随当前进程保留。运行占位已持久化，若进程崩溃仍按中断处理，绝不重放。
     String stoppingReason;
@@ -103,6 +105,7 @@ final class AutomationJournal {
             data.enabled = root.getBoolean("enabled");
             data.boot = root.getInt("boot");
             data.bootStart = root.getLong("start");
+            if (root.has("bootDay")) data.bootDay = root.getLong("bootDay");
             readMap(root.getJSONObject("daily"), data.dailyDays);
             readMap(root.getJSONObject("web"), data.webExpiry);
             readMap(root.getJSONObject("samples"), data.bootSeconds);
@@ -111,7 +114,8 @@ final class AutomationJournal {
                 JSONObject o = plans.getJSONObject(i);
                 AutomationPlan plan = new AutomationPlan(o.getString("id"), o.getString("module"),
                     o.getBoolean("enabled"), o.getString("trigger"), o.getInt("minutes"),
-                    o.getInt("end"), o.getString("previous"), o.getBoolean("failure"));
+                    o.getInt("end"), o.getString("previous"), o.getBoolean("failure"),
+                    o.has("firstBootOnly") && o.getBoolean("firstBootOnly"));
                 data.plans.put(plan.id, plan);
             }
             JSONArray queue = root.getJSONArray("queue");
@@ -137,12 +141,12 @@ final class AutomationJournal {
         for (AutomationPlan plan : plans.values()) {
             entries.put(Json.of("id", plan.id, "module", plan.moduleId, "enabled", plan.enabled,
                 "trigger", plan.trigger, "minutes", plan.minutes, "end", plan.endMinutes,
-                "previous", plan.predecessor, "failure", plan.includeFailure));
+                "previous", plan.predecessor, "failure", plan.includeFailure, "firstBootOnly", plan.firstBootOnly));
         }
         for (Job job : queue) jobs.put(encode(job));
         for (Event event : history) events.put(Json.of("at", event.at, "job", encode(event.job),
             "state", event.state, "text", event.text));
-        JSONObject root = Json.of("enabled", enabled, "boot", boot, "start", bootStart,
+        JSONObject root = Json.of("enabled", enabled, "boot", boot, "start", bootStart, "bootDay", bootDay,
             "plans", entries, "daily", new JSONObject(dailyDays), "web", new JSONObject(webExpiry),
             "samples", new JSONObject(bootSeconds), "queue", jobs, "history", events,
             "running", running == null ? null : encode(running));

@@ -27,6 +27,7 @@ def main():
             str(SOURCE / "control/ScreenFrameClock.java"), str(SOURCE / "control/RefreshEncoderFactory.java"),
             str(SOURCE / "control/InputFrameWatch.java"), str(SOURCE / "device/ContactSet.java"),
             str(SOURCE / "device/PixelPattern.java"), str(SOURCE / "device/SimilarPattern.java"), str(HERE / "ScreenToolsTest.java"),
+            str(SOURCE / "device/MaskedTemplate.java"), str(HERE / "MaskedTemplateTest.java"),
             str(SOURCE / "control/RelayDiagnostics.java"), str(HERE / "VideoRefreshTest.java"), str(HERE / "RelayDiagnosticsTest.java"),
             str(SOURCE / "control/RelaySetup.java"), str(SOURCE / "control/SessionEnd.java"), str(HERE / "RelaySetupTest.java"),
         ], check=True)
@@ -37,6 +38,7 @@ def main():
         subprocess.run(["java", "-cp", os.pathsep.join([str(scratch), classes]),
                         "dev.lowlatency.remote.control.RelaySetupTest"], check=True)
         subprocess.run(["java", "-cp", str(scratch), "dev.lowlatency.remote.device.ScreenToolsTest"], check=True)
+        subprocess.run(["java", "-cp", str(scratch), "dev.lowlatency.remote.device.MaskedTemplateTest"], check=True)
         # 替身与真实 WebRTC 分开编译，防止同名类遮盖上面的原生接口测试。
         fixtures = scratch / "capture"
         files = []
@@ -48,6 +50,7 @@ def main():
         subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(fixtures), *files,
                         str(SOURCE / "device/RootBridge.java"), str(SOURCE / "device/RootDisplay.java"),
                         str(SOURCE / "device/ScreenController.java"), str(SOURCE / "device/ImageInspector.java"), str(SOURCE / "device/PixelPattern.java"), str(SOURCE / "device/SimilarPattern.java"),
+                        str(SOURCE / "device/MaskedTemplate.java"),
                         str(SOURCE / "device/ScreenCaptureService.java"), str(HERE / "SharedCaptureTest.java"),
                         str(SOURCE / "engine/WorkflowTasks.java"), str(SOURCE / "engine/WorkflowProcess.java"),
                         str(HERE / "WorkflowTasksTest.java")], check=True)

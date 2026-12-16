@@ -63,6 +63,15 @@ public final class AutomationSchedulerTest {
         return new AutomationPlan(id, "a", true, "boot", start, end, "", false);
     }
 
+    /** 模拟系统重启、进程重建和顺序到达的开机广播，不改变日历时间。 */
+    private static void reboot() throws Exception {
+        ServicePreferences.count++;
+        SystemClock.elapsed = 1000;
+        restart();
+        boot(app);
+        boot(app);
+    }
+
     /** 构造跟随边。 */
     private static AutomationPlan after(String id, String before, String module, int wait, boolean failure) {
         return new AutomationPlan(id, module, true, "after", wait, 0, before, failure);
@@ -119,6 +128,93 @@ public final class AutomationSchedulerTest {
         expect(nextBoot(app) == 301_000, "新开机使用已修改的固定时间");
         delete(app, "random");
         expect(nextBoot(app) == 0, "删除只撤销选中计划");
+    }
+
+    /** 同一模块的多条开机计划各自判断。重复开机不得抽取延时、唤醒或产生跟随任务。 */
+    private static void firstBootPlans() throws Exception {
+        reset();
+        AutomationPlan one = new AutomationPlan("one", "a", true, "boot", 0, 0, "", false, true);
+        AutomationPlan two = new AutomationPlan("two", "a", true, "boot", 6, 20, "", false, true);
+        put(app, one);
+        put(app, two);
+        put(app, atBoot("always", 2, 2));
+        put(app, after("follow", "a", "b", 0, false));
+        restart();
+        boot(app);
+        expect(snapshot(app).queue.size() == 3, "首次开机每条启用的计划均入队");
+        Job first = claim(app);
+        expect("one".equals(first.planId), "零延时的首次开机计划可领取");
+        finish(app, first.runId, "failed", "未完成");
+        reboot();
+        AutomationView view = snapshot(app);
+        expect(view.queue.size() == 1 && "always".equals(view.queue.get(0).planId),
+            "同日重启只运行普通计划，失败和仍在等待的首次计划都不重试");
+        expect(view.sampled(two, wall, SystemClock.elapsed).isEmpty(), "跳过的计划没有抽样");
+        expect(view.plans.get(0).firstBootOnly && view.plans.get(0).describe("").contains("首次开机"),
+            "重启保留勾选状态与计划说明");
+        put(app, one.toggle());
+        put(app, snapshot(app).plans.get(0).toggle());
+        delete(app, "always");
+        int events = AutomationSync.events.size();
+        reboot();
+        expect(nextBoot(app) == 0 && snapshot(app).queue.isEmpty() && AutomationSync.events.size() == events,
+            "再次重启不创建闹钟、上报或跟随任务，重新启用也不重置日期");
+        enqueuePhone(app, "a");
+        enqueueWeb(app, "manual", "a", wall, wall + WINDOW);
+        for (String source : new String[]{"phone", "web"}) {
+            Job manual = claim(app);
+            expect(source.equals(manual.source), "不影响手动触发 " + source);
+            finish(app, manual.runId, "success", "完成");
+        }
+        put(app, new AutomationPlan("daily", "a", true, "daily", 23 * 60 + 56, 0, "", false, true));
+        advance(60_000, 60_000);
+        Job daily = claim(app);
+        expect("daily".equals(daily.source) && !snapshot(app).plans.get(3).firstBootOnly,
+            "切换每日触发清除开机限制，同日定时仍可运行");
+        finish(app, daily.runId, "success", "完成");
+        Job linked = claim(app);
+        expect("follow".equals(linked.planId), "正常定时结果仍然触发跟随");
+        finish(app, linked.runId, "success", "完成");
+        advance(4 * 60_000, 4 * 60_000);
+        boot(app);
+        expect(nextBoot(app) == 0, "跨日收到同次开机广播不补跑");
+        reboot();
+        expect(snapshot(app).queue.size() == 2, "次日零点首次开机恢复两条计划");
+        Job success = claim(app);
+        finish(app, success.runId, "success", "完成");
+        reboot();
+        expect(snapshot(app).queue.isEmpty(), "当天成功后重启不再排队");
+        put(app, atBoot("one", 0, 0));
+        reboot();
+        expect(snapshot(app).queue.size() == 1 && "one".equals(claim(app).planId), "取消勾选后下次开机恢复");
+    }
+
+    /** 验证本地午夜边界与旧版升级。迁移时从单调时钟恢复本次开机日期。 */
+    private static void firstBootUpgrade() throws Exception {
+        TimeZone original = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"));
+            reset();
+            advance(-8 * 3600_000L, 0); // 上海 23:55，UTC 15:55。
+            put(app, atBoot("old", 10, 10));
+            boot(app);
+            org.json.JSONObject old = new org.json.JSONObject(app.journal.data);
+            old.remove("bootDay");
+            old.getJSONArray("plans").getJSONObject(0).remove("firstBootOnly");
+            app.journal.data = old.toString();
+            advance(60_000, 60_000);
+            restart();
+            expect(!snapshot(app).plans.get(0).firstBootOnly && snapshot(app).queue.size() == 1,
+                "旧计划默认不勾选，原任务仍在等待");
+            put(app, new AutomationPlan("old", "a", true, "boot", 10, 10, "", false, true));
+            reboot();
+            expect(nextBoot(app) == 0, "旧版已开机时升级并勾选，当日再次重启不执行");
+            advance(4 * 60_000, 4 * 60_000);
+            reboot();
+            expect(nextBoot(app) == SystemClock.elapsed + 600_000, "按手机本地午夜恢复，不受原定跨日目标影响");
+        } finally {
+            TimeZone.setDefault(original);
+        }
     }
 
     /** 验证每日时刻、跨午夜补跑、墙钟回拨、超时跳过。 */
@@ -307,6 +403,8 @@ public final class AutomationSchedulerTest {
     public static void main(String[] args) throws Exception {
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
         bootPlans();
+        firstBootPlans();
+        firstBootUpgrade();
         dailyPlans();
         followers();
         stopping();

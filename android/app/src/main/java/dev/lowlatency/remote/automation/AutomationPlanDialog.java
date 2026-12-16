@@ -30,7 +30,7 @@ final class AutomationPlanDialog {
     private final List<String> choices = new ArrayList<>();
     private EditText first, last, wait;
     private RadioButton boot, daily, after;
-    private CheckBox enabled, failure;
+    private CheckBox enabled, failure, firstBootOnly;
     private Spinner predecessor;
     private int minutes;
 
@@ -66,8 +66,13 @@ final class AutomationPlanDialog {
         return radio;
     }
 
-    /** 滚动表单适配横屏和软键盘。未安装其他模块时保留跟随说明并拒绝保存无效前序。 */
+    /** 默认编辑器沿用每次开机自启的选项。 */
     AlertDialog build() {
+        return build(false);
+    }
+
+    /** 由管理页指定当前模块是否提供每日首次开机选项。切换触发类型时整组隐藏。 */
+    AlertDialog build(boolean offerFirstBootOnly) {
         ScrollView scroll = new ScrollView(activity);
         LinearLayout body = ui.column();
         ui.pad(body, 20, 8);
@@ -90,7 +95,14 @@ final class AutomationPlanDialog {
         boolean isAfter = AutomationPlan.AFTER.equals(trigger);
         first = number(range, "起点（分钟）", isBoot ? original.minutes : 5);
         last = number(range, "终点（分钟）", isBoot ? original.endMinutes : 5);
-        ui.text(range, "填 0～30 的整数。起止相同为固定时间，否则每次开机在区间内随机到秒。等待期间保持可连接，会增加耗电。", 14, ConsoleUi.MUTED, false, 8);
+        ui.text(range, "填 0～30 的整数。起止相同为固定时间，否则在区间内随机到秒。等待期间保持可连接，会增加耗电。", 14, ConsoleUi.MUTED, false, 8);
+        if (offerFirstBootOnly) {
+            firstBootOnly = new CheckBox(activity);
+            firstBootOnly.setText("仅在每天首次开机时运行");
+            firstBootOnly.setChecked(isBoot && original.firstBootOnly);
+            range.addView(firstBootOnly, ui.row(8));
+            ui.text(range, "按手机本地日期判断。当天再次重启时，即使首次任务还在等待或已失败，也不会补跑。", 14, ConsoleUi.MUTED, false, 4);
+        }
         minutes = AutomationPlan.DAILY.equals(trigger) ? original.minutes : 8 * 60;
         Button picker = new Button(activity);
         ui.button(picker, ConsoleUi.Action.NORMAL);
@@ -152,7 +164,7 @@ final class AutomationPlanDialog {
         String id = original == null ? UUID.randomUUID().toString() : original.id;
         boolean on = enabled.isChecked();
         if (boot.isChecked()) return new AutomationPlan(id, module.id(), on, AutomationPlan.BOOT,
-            number(first), number(last), "", false);
+            number(first), number(last), "", false, firstBootOnly != null && firstBootOnly.isChecked());
         if (daily.isChecked()) return new AutomationPlan(id, module.id(), on, AutomationPlan.DAILY,
             minutes, minutes, "", false);
         if (choices.isEmpty()) throw new IllegalArgumentException("没有可选的前序流程");

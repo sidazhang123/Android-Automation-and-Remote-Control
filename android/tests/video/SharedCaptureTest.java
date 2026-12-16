@@ -108,6 +108,7 @@ final class SharedCaptureTest {
             check(ScreenPixels.last.recycled && !template.recycled,"wrong image ownership");
             Bitmap.drawSymbol=true;
             try{
+                masked(screen.vision(),template);
                 check(screen.vision().matchesSimilar(template,template,new Rect(1,0,15,8)),"regional match");
                 screen.vision().waitForSimilar(template,null,1000);
                 try(WorkflowTasks tasks=new WorkflowTasks(()->true)){
@@ -145,6 +146,10 @@ final class SharedCaptureTest {
                 "demo.example".equals(DeviceControl.last.get("packageName")),"wrong close command");
             forceStop(screen,touch);
             allowed[0]=false;
+            try {
+                screen.vision().prepareMaskedTemplate(new Bitmap());
+                throw new AssertionError("cancelled template read accepted");
+            } catch (InterruptedException expected) {}
             int sent=DeviceControl.commands;
             try {
                 screen.forceStopApp("demo.example");
@@ -158,6 +163,24 @@ final class SharedCaptureTest {
         }
         check(DeviceControl.releases==1,"input cleanup count");
         released();
+    }
+
+    /** 在图案替身的非零起点区域匹配，检查坐标、模板所有权和空结果。 */
+    private static void masked(ImageInspector vision,Bitmap frame) throws Exception {
+        Bitmap ink=new Bitmap(8,4) {
+            /** 返回与截图中间深色块相同的固定色。 */
+            @Override public int getPixel(int x,int y) { return 0xff102030; }
+        };
+        MaskedTemplate pattern=vision.prepareMaskedTemplate(ink);
+        check(!ink.recycled,"prepared template stole input bitmap");
+        ink.recycle();
+        Rect region=new Rect(2,1,13,7);
+        MaskedTemplate.Match hit=vision.findMaskedTemplate(frame,pattern,region,0);
+        check(hit!=null && hit.x==3 && hit.y==2 && hit.width==8 && hit.height==4 && hit.error==0,
+            "masked ROI returned cropped coordinates");
+        check(vision.findAllMaskedTemplates(frame,pattern,region,0,3).size()==1,"duplicate ROI match");
+        check(vision.findMaskedTemplate(frame,pattern,new Rect(4,2,13,7),0)==null,"outside ROI");
+        check(!frame.recycled,"masked search recycled the caller's frame");
     }
 
     /** 验证强停只发一次指定包名，保留助手拒绝原因，禁止子任务发送命令。 */

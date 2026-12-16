@@ -3,6 +3,8 @@ package dev.lowlatency.remote.device;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.os.SystemClock;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.TimeoutException;
 
 /**
@@ -30,6 +32,40 @@ public final class ImageInspector {
     public Rect findTemplate(Bitmap image,Bitmap template,Rect region,int tolerance) throws Exception {
         Deadline guard=new Deadline(Long.MAX_VALUE);
         return find(image,read(template,null),region,tolerance,guard);
+    }
+
+    /** 按原始像素准备透明模板。完全透明的模板无效，返回后调用方可回收模板位图。 */
+    public MaskedTemplate prepareMaskedTemplate(Bitmap template) throws InterruptedException {
+        Rect area=area(template,null);
+        MaskedTemplate pattern=MaskedTemplate.prepare(pixels(template,area),area.width(),area.height());
+        screen.check();
+        return pattern;
+    }
+
+    /** 在指定区域查找加权 RGB 均方根误差最小的目标。误差超过 maxError 时返回 null。 */
+    public MaskedTemplate.Match findMaskedTemplate(Bitmap image,MaskedTemplate pattern,Rect region,
+                                                    double maxError) throws Exception {
+        List<MaskedTemplate.Match> matches=findAllMaskedTemplates(image,pattern,region,maxError,1);
+        return matches.isEmpty()?null:matches.get(0);
+    }
+
+    /**
+     * 返回整帧像素坐标。误差上限 0 至 255，按误差升序去重后最多取 limit 项。
+     * region 为 null 时搜索全图，否则只复制区域内像素。未命中时返回空列表。
+     */
+    public List<MaskedTemplate.Match> findAllMaskedTemplates(Bitmap image,MaskedTemplate pattern,Rect region,
+                                                               double maxError,int limit) throws Exception {
+        Rect area=area(image,region);
+        int w=area.width(),h=area.height();
+        Deadline guard=new Deadline(Long.MAX_VALUE);
+        List<MaskedTemplate.Match> local=pattern.findAll(pixels(image,area),w,h,0,0,w,h,maxError,limit,guard::check);
+        screen.check();
+        if(area.left==0 && area.top==0) return local;
+        List<MaskedTemplate.Match> result=new ArrayList<>(local.size());
+        for(MaskedTemplate.Match match:local) {
+            result.add(new MaskedTemplate.Match(match.x+area.left,match.y+area.top,match.width,match.height,match.error));
+        }
+        return result;
     }
 
     /**
@@ -79,17 +115,29 @@ public final class ImageInspector {
         await(timeoutMs,(image,guard)->read(image,region).changed(baseline,tolerance,fraction,guard)?Boolean.TRUE:null);
     }
 
-    /** 只提取指定区域，两次读取间复用同一个模板或基准像素数组。 */
-    private PixelPattern read(Bitmap image,Rect region) throws InterruptedException {
+    /** 检查调用权限与区域边界。固定当前矩形，避免后续读取受外部修改影响。 */
+    private Rect area(Bitmap image,Rect region) throws InterruptedException {
         screen.check();
         Rect bounds=new Rect(0,0,image.getWidth(),image.getHeight());
-        if (region!=null && (region.isEmpty() || !bounds.contains(region)))
+        if(region==null) return bounds;
+        Rect area=new Rect(region);
+        if (area.isEmpty() || !bounds.contains(area))
             throw new IllegalArgumentException("检查区域超出截图");
-        Rect area=region==null?bounds:region;
+        return area;
+    }
+
+    /** 只提取已经检查过的矩形，输出行跨度为区域宽度。 */
+    private static int[] pixels(Bitmap image,Rect area) {
         int w=area.width(),h=area.height();
         int[] pixels=new int[Math.multiplyExact(w,h)];
         image.getPixels(pixels,0,w,area.left,area.top,w,h);
-        return new PixelPattern(pixels,w,h);
+        return pixels;
+    }
+
+    /** 只提取指定区域，两次读取间复用同一个模板或基准像素数组。 */
+    private PixelPattern read(Bitmap image,Rect region) throws InterruptedException {
+        Rect area=area(image,region);
+        return new PixelPattern(pixels(image,area),area.width(),area.height());
     }
 
     /** 将匹配位置还原至整幅截图的坐标，避免裁剪后误点。 */
