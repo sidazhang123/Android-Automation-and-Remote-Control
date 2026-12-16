@@ -1,5 +1,5 @@
 [Unit]
-Description=Check the Android Web Remote Control certificate twice daily
+Description=Check the certificate for Android Automation and Remote Control twice daily
 
 [Timer]
 OnCalendar=*-*-* 00,12:00:00

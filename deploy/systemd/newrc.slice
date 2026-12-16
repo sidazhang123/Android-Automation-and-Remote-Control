@@ -1,5 +1,5 @@
 [Unit]
-Description=Resource budget for Android Web Remote Control
+Description=Resource budget for Android Automation and Remote Control
 
 [Slice]
 CPUQuota=80%

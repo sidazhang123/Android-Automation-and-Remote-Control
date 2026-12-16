@@ -1,5 +1,5 @@
 [Unit]
-Description=Android Web Remote Control UDP STUN
+Description=UDP STUN for Android Automation and Remote Control
 Wants=network-online.target
 After=network-online.target
 RequiresMountsFor=__PROJECT_ROOT__

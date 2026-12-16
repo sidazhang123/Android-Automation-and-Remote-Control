@@ -1,5 +1,5 @@
 [Unit]
-Description=Android Web Remote Control HTTPS portal, signaling and TURN
+Description=Android Automation and Remote Control web console, signaling and TURN
 Wants=network-online.target
 After=network-online.target
 RequiresMountsFor=__PROJECT_ROOT__

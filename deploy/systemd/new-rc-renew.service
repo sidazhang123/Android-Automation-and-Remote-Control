@@ -1,5 +1,5 @@
 [Unit]
-Description=Renew the Android Web Remote Control IP certificate
+Description=Renew the IP certificate for Android Automation and Remote Control
 Wants=network-online.target
 After=network-online.target
 RequiresMountsFor=__PROJECT_ROOT__
