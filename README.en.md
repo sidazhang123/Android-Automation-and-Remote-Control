@@ -19,6 +19,16 @@ For example, a test phone can tap a button, drag a slider and enter Chinese text
 | Connect to a phone | Use Chrome on a computer or another phone to watch the live screen, tap, swipe, enter text, and transfer files in the folder the owner shared. Stop an active workflow before taking over to avoid competing inputs. |
 | Check several devices | See availability, battery readings and recent results in one place. Request a wake-up for a sleeping device. Previously uploaded reports remain available while the phone is offline. |
 
+## Control a phone from a mobile browser
+
+Once **画面和控制已连接** appears, tap, swipe or pinch directly on the remote screen. Tap the floating **工具** (Tools) button circled on the left to open the panel on the right. If it covers a control, drag it up, down or across to the opposite edge.
+
+![Two views of the same remote session. The floating Tools button opens a panel with automation, Android navigation, text input, video quality, app management and shared files.](docs/images/mobile-remote-tools.png)
+
+Use the panel to switch apps, send text, adjust video quality, transfer files or review automation runs. Tap **收起** (Collapse) to return to the screen and stay connected. Tap **断开** (Disconnect) to end the session.
+
+*Both views were captured during a local WebRTC session with a simulated Android home screen.*
+
 ## Set up your first phone
 
 1. **Host the service.** The [Go service](server/) serves the [web console](web/) directly. Configure trusted HTTPS and WSS that both endpoints can reach. WebRTC tries a direct path first and can fall back to TURN. See the [deployment guide](deploy/README.md) and the [single-port option](deploy/README.md#只有公网-tcp-443-时).
