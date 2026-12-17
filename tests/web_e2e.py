@@ -184,6 +184,51 @@ async def run(report_path=None, relay=False, relay_tcp=False, pairing=False, fra
             Path(report_path).write_text(rendered + "\n", encoding="utf-8")
 
 
+async def check_congestion(owner_page, device_page):
+    """只替换测试浏览器报告的 RTT，验证真实控制通道传递的降档、逐步恢复和文件让行。"""
+    await owner_page.evaluate("""() => {
+        const proto = RTCPeerConnection.prototype;
+        const original = proto.getStats;
+        proto.getStats = async function(...args) {
+            const stats = new Map(await original.apply(this, args));
+            for (const [id, s] of stats)
+                if (s.type === 'candidate-pair')
+                    stats.set(id, {...s, currentRoundTripTime: 0.75});
+            return stats;
+        };
+    }""")
+    try:
+        await wait_expression(device_page, """(() => {
+            const q = fixtureState().quality;
+            return q?.fps === 12 && q.fileMaxBps === 0;
+        })()""", 4)
+        await wait_expression(device_page, """(() => {
+            const q = fixtureState().quality;
+            return q?.fps === 4 && q.bitrate === 150000 && q.fileMaxBps === 0;
+        })()""", 4)
+    finally:
+        await owner_page.evaluate("delete RTCPeerConnection.prototype.getStats")
+    for fps in (6, 8, 12):
+        await wait_expression(device_page, f"""(() => {{
+            const q = fixtureState().quality;
+            return q?.fps === {fps} && q.fileMaxBps === 0;
+        }})()""", 9)
+    await wait_expression(device_page, """(() => {
+        const q = fixtureState().quality;
+        return q?.bitrate === 600000 && !('fileMaxBps' in q);
+    })()""", 6)
+
+
+async def check_quality_summary(page, mode="自动画质"):
+    """检查默认折叠的画质入口及当前设备的有效模式，无需展开查看或标记路径。"""
+    panel = page.locator("#advanced-settings")
+    assert not await panel.evaluate("el => el.open")
+    assert await panel.locator("summary").is_visible()
+    assert await panel.locator("#quality-mode").inner_text() == mode
+    assert not await panel.locator("#quality-form").is_visible()
+    assert await page.locator("#scope").count() == 0
+
+
 async def check_mobile_tools(page):
     original = page.viewport_size
     try:
@@ -196,6 +241,13 @@ async def check_mobile_tools(page):
             await page.locator("#open-tools").click()
             assert await page.locator("#mobile-tools[open] #text").is_visible()
             assert await page.locator("#mobile-tools #disconnect").is_enabled()
+            await check_quality_summary(page)
+            await page.locator("#advanced-settings summary").click()
+            assert await page.locator("#advanced-settings .stats").is_visible()
+            assert await page.locator("#quality-form").is_visible()
+            assert not await page.locator("#quality-auto").is_visible()
+            assert await page.locator("#sheet-body").evaluate("el => el.scrollWidth <= el.clientWidth")
+            await page.locator("#advanced-settings summary").click()
             await page.locator("#text").focus()
             assert await page.locator("#text").evaluate("e => document.activeElement === e")
             if width == 390:
@@ -212,6 +264,8 @@ async def check_mobile_tools(page):
         await page.set_viewport_size(original)
     await page.locator("#mobile-tools").wait_for(state="hidden")
     assert await page.locator("#workspace-heading #disconnect").is_visible()
+    assert await page.locator("#tools-home .stats").is_visible()
+    await check_quality_summary(page)
     assert await page.locator("#tools-home #text").is_visible()
 
 
@@ -357,17 +411,20 @@ async def verify(browser, origin, enrollment, temp, relay, frame_recovery=False,
                 assert await owner_page.evaluate("testInitialIce") == [{"policy": "relay", "turn": True}]
                 await wait_expression(owner_page, "testReceivingCandidateType().then(type => type === 'relay')", 5)
                 assert await owner_page.evaluate("testAnswerCandidates") == [True], "First answer must carry the phone relay candidate"
-                await owner_page.locator("#network-tools summary").click()
+                await check_quality_summary(owner_page)
+                await owner_page.locator("#advanced-settings summary").click()
                 await owner_page.locator("#edge").fill("720")
                 await owner_page.locator("#quality-fps").fill("24")
-                await owner_page.locator("#quality-rate").fill("510")
-                await owner_page.locator("#quality-form button").click()
+                await owner_page.locator("#quality-rate").fill("1510")
+                await owner_page.locator("#quality-form [type=submit]").click()
                 saved_quality_on_relay = """(() => {
                     const q = window.fixtureState().quality;
-                    return q?.path === 'relay' && q.longEdge === 720 && q.fps === 12 && q.bitrate === 510000;
+                    return q?.path === 'relay' && q.longEdge === 720 && q.fps === 24 && q.bitrate === 1510000;
                 })()"""
                 await wait_expression(device_page, saved_quality_on_relay)
                 assert await owner_page.locator("#quality-fps").input_value() == "24"
+                await owner_page.locator("#advanced-settings summary").click()
+                await check_quality_summary(owner_page, "手动画质")
                 await owner_page.locator("#disconnect").click()
                 # 再连一次，手机始终不上报候选。网页应保持这一次连接，直到原始 15 秒到期。
                 await device_page.evaluate("window.fixtureRelayMode='missing'")
@@ -404,13 +461,16 @@ async def verify(browser, origin, enrollment, temp, relay, frame_recovery=False,
             if relay:
                 assert sessions[-1]["relay"] >= 1 and sessions[-1]["offers"] >= 2, sessions
                 await wait_expression(device_page, saved_quality_on_relay)
+                await check_quality_summary(owner_page, "手动画质")
                 assert await owner_page.locator("#quality-fps").input_value() == "24"
                 assert await owner_page.locator("#edge").input_value() == "720"
-                assert await owner_page.locator("#quality-rate").input_value() == "510"
-                await owner_page.locator("#network-tools summary").click()
+                assert await owner_page.locator("#quality-rate").input_value() == "1510"
+                await owner_page.locator("#advanced-settings summary").click()
                 await owner_page.locator("#quality-auto").click()
                 await wait_expression(device_page, "window.fixtureState().quality?.bitrate === 600000")
-                await owner_page.locator("#network-tools summary").click()
+                assert await owner_page.evaluate("!Object.keys(localStorage).some(k => k.startsWith('remote.quality:'))")
+                await owner_page.locator("#advanced-settings summary").click()
+                await check_quality_summary(owner_page)
             if shutdown:
                 from web_shutdown import verify_shutdown
                 result = await verify_shutdown(owner_page, device_page, live, wait_expression, touch)
@@ -572,8 +632,9 @@ async def verify(browser, origin, enrollment, temp, relay, frame_recovery=False,
             assert quality and quality["path"] == (
                 "relay" if relay else "direct"
             ), quality
+            assert "fileMaxBps" not in quality, quality
             if relay:
-                assert quality["fileMaxBps"] + quality["bitrate"] <= 3200000, quality
+                await check_congestion(owner_page, device_page)
             revoked = await device.request.post(
                 origin + "/api/device/revoke", headers=headers
             )

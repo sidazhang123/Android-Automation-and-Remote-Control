@@ -3,13 +3,11 @@ set -euo pipefail
 umask 077
 fail() { echo "Startup refused: $1" >&2; exit 1; }
 
-# This entry point runs only inside the project Compose network namespace.
+# 仅在项目 Compose 的独立网桥和受限内存组中启动服务。
 [[ -f /.dockerenv && -r /sys/fs/cgroup/memory.max ]] || fail "requires the project Docker bridge and cgroup v2"
 budget=$(cat /sys/fs/cgroup/memory.max)
 [[ "$budget" =~ ^[0-9]+$ && "$budget" -le 500000000 ]] || fail "500 MB group memory ceiling missing"
 [[ "$(cat /sys/class/net/eth0/ifindex)" != "$(cat /sys/class/net/eth0/iflink)" ]] || fail "eth0 must be the container veth"
-# Kernel token bucket limits service payload, signaling, retransmits and TLS in aggregate.
-tc qdisc add dev eth0 root tbf rate 4mbit burst 16kb latency 50ms
 
 base=/run/remote-control
 secrets=/run/rtc-input

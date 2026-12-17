@@ -354,15 +354,40 @@ legend {
 #text-form {
   margin-block: 16px;
 }
+#quality-mode {
+  float: right;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+#quality-help {
+  max-width: 60ch;
+}
+#quality-target:not(:empty) {
+  margin-top: 8px;
+  font-size: 0.875rem;
+  color: var(--accent);
+}
 .quality-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   align-items: end;
-  padding: 8px 0;
+  padding: 12px 0;
 }
 .quality-grid label {
-  font-size: 0.8rem;
+  font-size: 0.875rem;
+  min-width: 0;
+}
+.quality-grid input[type="number"] {
+  margin-top: 4px;
+  padding-inline: 8px;
+  font-size: 1rem;
+}
+.quality-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 details {
   border-top: 1px solid var(--line);
@@ -460,9 +485,6 @@ summary {
   .stats div:nth-child(3) {
     border-left: 0;
     padding-left: 0;
-  }
-  .quality-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .item {
     flex-wrap: wrap;

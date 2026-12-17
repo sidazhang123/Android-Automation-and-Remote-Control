@@ -12,7 +12,7 @@ services:
     pids_limit: 160
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
-    cap_add: [NET_ADMIN, SETUID, SETGID, SETPCAP, CHOWN, DAC_OVERRIDE]
+    cap_add: [SETUID, SETGID, SETPCAP, CHOWN, DAC_OVERRIDE]
     tmpfs: ["/run/remote-control:rw,nosuid,nodev,noexec,size=4m", "/tmp:rw,nosuid,nodev,noexec,size=16m"]
     environment:
       RC_PUBLISH_IP: "${RC_PUBLISH_IP:-127.0.0.1}"

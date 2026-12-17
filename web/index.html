@@ -10,9 +10,9 @@
     <title>设备远控台</title>
     <link rel="manifest" href="./app.webmanifest" crossorigin="use-credentials" />
     <link rel="apple-touch-icon" href="./app-icon-192.png" />
-    <link rel="stylesheet" href="./style.css?v=automation-1" />
+    <link rel="stylesheet" href="./style.css?v=advanced-1" />
     <link rel="stylesheet" href="./automation.css?v=2" />
-    <script type="module" src="./main.mjs?v=battery-1"></script>
+    <script type="module" src="./main.mjs?v=advanced-1"></script>
   </head>
   <body>
     <header class="mast">
@@ -152,47 +152,27 @@
                 </div>
                 <p id="text-status" class="note" role="status"></p>
               </form>
-              <details id="network-tools">
-                <summary>画质与网络</summary>
-                <label for="scope">直连路径备注（仅本次连接）</label
-                ><select id="scope">
-                  <option value="">范围待确认</option>
-                  <option value="lan">我已确认两端在同一局域网</option>
-                  <option value="wan">我已确认两端使用不同网络</option>
-                </select>
-                <form id="quality-form" class="quality-grid">
-                  <label
-                    >画面长边（px）<input
-                      type="number"
-                      id="edge"
-                      min="240"
-                      max="1920"
-                      step="2"
-                      value="800"
-                      required
-                  /></label>
-                  <label
-                    >帧率（fps）<input
-                      type="number"
-                      id="quality-fps"
-                      min="1"
-                      max="30"
-                      value="15"
-                      required
-                  /></label>
-                  <label
-                    >码率（kbps）<input
-                      type="number"
-                      id="quality-rate"
-                      min="32"
-                      max="5000"
-                      value="700"
-                      required
-                  /></label>
-                  <button type="submit">保存并应用</button>
+              <details id="advanced-settings">
+                <summary>高级设置 <span id="quality-mode">自动画质</span></summary>
+                <form id="quality-form" class="detail-body" autocomplete="off" aria-label="手动画质" aria-describedby="quality-help">
+                  <p class="note" id="quality-help">默认随网络自动调节。手动目标只保存在当前浏览器，按设备生效。网络拥塞时仍会自动降档。</p>
+                  <p id="quality-target"></p>
+                  <div class="quality-grid">
+                    <label>长边 (px)
+                      <input type="number" id="edge" min="240" max="1920" step="2" value="800" required />
+                    </label>
+                    <label>帧率 (fps)
+                      <input type="number" id="quality-fps" min="1" max="30" value="15" required />
+                    </label>
+                    <label>码率 (kbps)
+                      <input type="number" id="quality-rate" min="32" max="5000" value="700" required />
+                    </label>
+                  </div>
+                  <div class="quality-actions">
+                    <button type="submit">保存手动目标</button>
+                    <button type="button" id="quality-auto" hidden>恢复自动画质</button>
+                  </div>
                 </form>
-                <p class="note" id="quality-target"></p>
-                <button type="button" id="quality-auto">恢复自动画质</button>
               </details>
               <details>
                 <summary>应用管理</summary>

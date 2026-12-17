@@ -20,13 +20,15 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
 
 final class FileTransfer implements AutoCloseable {
+    static final int UNLIMITED = Integer.MAX_VALUE;
     private static final int CHUNK = 16 * 1024;
     private final Context context;
     private final DataChannel channel;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final AtomicLong pending = new AtomicLong();
     private final Object nativeAccess = new Object();
-    private volatile int maxBps = Integer.MAX_VALUE;
+    private volatile int maxBps = UNLIMITED;
+    private volatile long inputUntilNanos;
     private long nextChunkNanos;
     private volatile boolean closed, cancelled;
     private String name;
@@ -37,6 +39,8 @@ final class FileTransfer implements AutoCloseable {
 
     FileTransfer(Context context, DataChannel channel) { this.context=context; this.channel=channel; }
     void limit(int bitsPerSecond) { maxBps=Math.max(0,bitsPerSecond); }
+    // 只暂停后续文件块，连续触控延长让行时间，控制通道不等待文件线程。
+    void onInput() { inputUntilNanos=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(200); }
     private long buffered() {
         synchronized(nativeAccess) { return closed?0:channel.bufferedAmount(); }
     }
@@ -45,8 +49,18 @@ final class FileTransfer implements AutoCloseable {
     }
     private void pace(int bytes) throws Exception {
         while(!closed&&!cancelled){
-            int rate=maxBps;
             long now=System.nanoTime();
+            long until=inputUntilNanos;
+            if(until!=0 && until-now>0){
+                Thread.sleep(15);
+                continue;
+            }
+            int rate=maxBps;
+            // 未指定速率时仅依赖通道背压，不按包等待计时器或沿用旧的限速期限。
+            if(rate==UNLIMITED){
+                nextChunkNanos=0;
+                return;
+            }
             if(rate>0&&now>=nextChunkNanos){
                 nextChunkNanos=now+(long)bytes*8L*1000000000L/rate;
                 return;

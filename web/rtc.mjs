@@ -1,3 +1,4 @@
+// 浏览器端的会话、路径和接收体验监测。传输层码率控制由 WebRTC 执行。
 import {addressClass, selectedPath} from "./direct-check.mjs";
 
 export const profiles = Object.freeze({
@@ -142,7 +143,8 @@ export function videoPoint(rect, width, height, x, y, clamp = false) {
   return { x: Math.max(0, Math.min(1, nx)), y: Math.max(0, Math.min(1, ny)) };
 }
 
-export function readMetrics(stats, last, reportedScope = "") {
+// 对同一视频流的相邻统计做差，静止画面、切流和缺失计数均不推算为丢包。
+export function readMetrics(stats, last) {
   const {video, pair, local, remote} = selectedPath(stats);
   const relayed =
     local?.candidateType === "relay" || remote?.candidateType === "relay";
@@ -162,11 +164,9 @@ export function readMetrics(stats, last, reportedScope = "") {
       path = "局域网直连（链路本地地址）";
     else {
       const families = [local.address, remote.address].map(addressClass);
-      const prefix = families.every(v => v.startsWith("IPv6")) ? "IPv6 直连" :
-        families.every(v => v.startsWith("IPv4")) ? "IPv4 直连" : "直连（地址族待确认）";
-      const scope = reportedScope === "lan" ? "手动标注为同一局域网" :
-        reportedScope === "wan" ? "手动标注为不同网络" : "网络范围待确认";
-      path = prefix + " · " + scope;
+      // 地址被浏览器隐藏或两端地址族不一致时，仅显示能确认的连接方式。
+      path = families.every(v => v.startsWith("IPv6")) ? "IPv6 直连" :
+        families.every(v => v.startsWith("IPv4")) ? "IPv4 直连" : "直连";
     }
   }
   const elapsed =
@@ -187,6 +187,9 @@ export function readMetrics(stats, last, reportedScope = "") {
     received >= 0 && lost >= 0 && received + lost >= 5
       ? lost / (received + lost)
       : null;
+  // 两项都是累计值。只计算本轮实际出队帧的平均驻留时间，单位毫秒。
+  const emitted = elapsed > 0 ? video.jitterBufferEmittedCount - last.jitterBufferEmittedCount : 0;
+  const delay = emitted >= 3 ? video.jitterBufferDelay - last.jitterBufferDelay : NaN;
   return {
     path,
     mode: relayed ? "relay" : known ? "direct" : null,
@@ -197,10 +200,13 @@ export function readMetrics(stats, last, reportedScope = "") {
         ? pair.currentRoundTripTime * 1000
         : null,
     loss,
+    bufferMs: delay >= 0 ? (delay * 1000) / emitted : null,
+    pairId: pair?.id,
     video,
   };
 }
 
+// 选择默认或手动目标，仅在链路拥塞时对两种路径使用相同的保护档位。
 export function effectiveQuality(
   mode,
   chosen,
@@ -226,34 +232,64 @@ export function effectiveQuality(
         ? profiles.weaker
         : network === "weak"
           ? { longEdge: 640, fps: 8, bitrate: 350000 }
-          : relay
-            ? {
-                longEdge: 800,
-                fps: scrolling ? 15 : 12,
-                bitrate: scrolling ? 1200000 : 800000,
-              }
-            : requested;
+          : requested;
   return {
     longEdge: Math.min(requested.longEdge, max.longEdge),
     fps: Math.min(requested.fps, max.fps),
     bitrate: Math.min(requested.bitrate, max.bitrate),
   };
 }
-export function fileBudget(
-  mode,
-  targetVideoBps,
-  measuredVideoBps,
-  network = "normal",
-) {
-  if (network !== "normal") return 0;
-  if (mode === "direct") return Infinity;
-  // Keep headroom for control/short spikes; both sender and receiver use the same current allowance.
-  return Math.max(
-    0,
-    Math.floor(
-      3200000 - Math.max(targetVideoBps, measuredVideoBps || 0) - 120000,
-    ),
-  );
+
+const grades = ["normal", "weak", "weaker", "poor"];
+
+// 每秒一次的应用层调节只改变画质目标和文件让行状态，不把静屏低码率当作带宽不足。
+export class LinkQuality {
+  level = 0;
+  paused = false;
+  good = 0;
+  bad = 0;
+  severe = 0;
+  baseline = Infinity;
+  pairId = null;
+
+  // 返回当前保护档位，供自动和手动画质共用。
+  get grade() { return grades[this.level]; }
+
+  // 输入本次接收统计。换路时重新测量时延，缺少有效样本时保持原档。
+  sample({ pairId, rtt, loss, bufferMs }) {
+    if (pairId && pairId !== this.pairId) {
+      this.pairId = pairId;
+      this.baseline = Infinity;
+      this.good = this.bad = this.severe = 0;
+    }
+    if (![rtt, loss, bufferMs].some(Number.isFinite)) return;
+    // 跟踪本路径低时延基线，缓慢遗忘历史低点，提前发现排队。
+    const hasRtt = Number.isFinite(rtt);
+    if (hasRtt) this.baseline = Math.min(rtt, this.baseline + 1);
+    const rise = hasRtt ? rtt - this.baseline : 0;
+    const severe = rtt > 650 || loss >= 0.12 || rise >= 300 || bufferMs >= 300;
+    const weak = rtt > 350 || loss >= 0.05 || rise >= 100 || bufferMs >= 150;
+    if (weak) {
+      this.paused = true;
+      this.good = 0;
+      this.bad++;
+      this.severe = severe ? this.severe + 1 : 0;
+      if (this.severe >= 2) this.level = 3;
+      else if (this.bad >= 3) {
+        const worse = rtt > 480 || loss >= 0.08 || rise >= 200 || bufferMs >= 220;
+        this.level = Math.max(this.level, worse ? 2 : 1);
+      }
+      return;
+    }
+    this.bad = this.severe = 0;
+    this.good++;
+    // 短时波动只暂停文件。持续拥塞后逐档回升，恢复正常画质并稳定后才重启文件。
+    if (this.level && this.good >= 5) {
+      this.level--;
+      this.good = 0;
+    }
+    if (!this.level && this.good >= 3) this.paused = false;
+  }
 }
 export class GestureMotion {
   constructor() {
@@ -540,7 +576,7 @@ export class PeerSession {
     if (this.relaySupplied) return this.events.fail("中继连接超时");
     if (this.relayRequested) return this.events.fail("中继服务未响应");
     this.relayRequested = true;
-    this.events.status("直连未建立，正在请求限速中继");
+    this.events.status("直连未建立，正在请求中继");
     this.signal({ type: "relay" });
     this.arm(12000);
   }

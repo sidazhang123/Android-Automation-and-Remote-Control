@@ -109,7 +109,7 @@ import {
   videoPoint,
   readMetrics,
   effectiveQuality,
-  fileBudget,
+  LinkQuality,
   GestureMotion,
 } from "./rtc.mjs";
 
@@ -311,6 +311,10 @@ test("selected pair wins over other nominated pairs; both directions detect TURN
         bytesReceived: 3000,
         timestamp: 2000,
         framesDecoded: 20,
+        jitterBufferEmittedCount: 20,
+        jitterBufferDelay: 2.5,
+        packetsReceived: 110,
+        packetsLost: 10,
       },
     ],
   ]);
@@ -319,22 +323,32 @@ test("selected pair wins over other nominated pairs; both directions detect TURN
     timestamp: 1000,
     bytesReceived: 1000,
     framesDecoded: 14,
+    jitterBufferEmittedCount: 14,
+    jitterBufferDelay: 1,
+    packetsReceived: 91,
+    packetsLost: 9,
   });
   assert.equal(res.mode, "relay");
   assert.equal(res.bps, 16000);
   assert.equal(res.fps, 6);
   assert.equal(res.rtt, 25);
+  assert.equal(res.bufferMs, 250);
+  assert.equal(res.loss, 0.05);
+  assert.equal(readMetrics(stats, res.video).bufferMs, null);
+  assert.equal(readMetrics(stats, { ...res.video, id: "new" }).loss, null);
   stats.get("turn").candidateType = "host";
-  assert.equal(readMetrics(stats).path, "直连（地址族待确认） · 网络范围待确认");
-  assert.equal(readMetrics(stats, null, "wan").path, "直连（地址族待确认） · 手动标注为不同网络");
+  assert.equal(readMetrics(stats).path, "直连");
+  stats.get("host").address = "192.168.2.12";
+  stats.get("turn").address = "192.168.2.13";
+  assert.equal(readMetrics(stats).path, "IPv4 直连");
   stats.get("host").address = "2606::1";
   stats.get("turn").address = "240e::2";
-  assert.equal(readMetrics(stats).path, "IPv6 直连 · 网络范围待确认");
+  assert.equal(readMetrics(stats).path, "IPv6 直连");
   stats.get("turn").address = "masked.local";
-  assert.match(readMetrics(stats).path, /地址族待确认/);
+  assert.equal(readMetrics(stats).path, "直连");
   stats.get("host").address = "fe80::1";
   stats.get("turn").address = "fe80::2";
-  assert.equal(readMetrics(stats, null, "wan").path, "局域网直连（链路本地地址）");
+  assert.equal(readMetrics(stats).path, "局域网直连（链路本地地址）");
   stats.delete("turn");
   assert.equal(readMetrics(stats).mode, null);
 });
@@ -369,7 +383,7 @@ function fakeFiles() {
     list() {},
     save: (...a) => saves.push(a),
     inputBusy: () => false,
-    relay: () => false,
+    paused: () => false,
   });
   return { wire, transfer, statuses, saves };
 }
@@ -395,7 +409,7 @@ test("bad download signature cannot release a save link; cancellation clears sta
   assert.equal(transfer.task, null);
   transfer.dispose();
 });
-test("4 Mbit deployment profiles adapt to a stable drag or sustained network pressure", () => {
+test("normal relay respects manual settings, with shared protection under congestion", () => {
   const high = { longEdge: 1920, fps: 30, bitrate: 5000000 };
   assert.deepEqual(effectiveQuality("direct", null), {
     longEdge: 800,
@@ -407,21 +421,13 @@ test("4 Mbit deployment profiles adapt to a stable drag or sustained network pre
     fps: 12,
     bitrate: 600000,
   });
-  assert.deepEqual(effectiveQuality("relay", high), {
-    longEdge: 800,
-    fps: 12,
-    bitrate: 800000,
-  });
+  assert.deepEqual(effectiveQuality("relay", high), high);
   assert.deepEqual(effectiveQuality("relay", null, "normal", true), {
     longEdge: 800,
     fps: 15,
     bitrate: 1000000,
   });
-  assert.deepEqual(effectiveQuality("relay", high, "normal", true), {
-    longEdge: 800,
-    fps: 15,
-    bitrate: 1200000,
-  });
+  assert.deepEqual(effectiveQuality("relay", high, "normal", true), high);
   assert.deepEqual(effectiveQuality("relay", high, "weak"), {
     longEdge: 640,
     fps: 8,
@@ -438,10 +444,6 @@ test("4 Mbit deployment profiles adapt to a stable drag or sustained network pre
     bitrate: 150000,
   });
   assert.deepEqual(effectiveQuality("direct", high), high);
-  assert.equal(fileBudget("direct", 700000, 450000), Infinity);
-  assert.equal(fileBudget("relay", 600000, 1000000), 2080000);
-  assert.equal(fileBudget("relay", 600000, 500000), 2480000);
-  assert.equal(fileBudget("relay", 600000, 500000, "weak"), 0);
   const g = new GestureMotion();
   g.start(1, { x: 0, y: 0 }, 1);
   for (let i = 1; i <= 3; i++) g.move(1, { x: i / 10, y: 0 }, i * 100);
@@ -451,6 +453,64 @@ test("4 Mbit deployment profiles adapt to a stable drag or sustained network pre
   g.end(1);
   g.move(1, { x: 0.6, y: 0 }, 700);
   assert.equal(g.until, 2100);
+});
+test("queue growth pauses files first, and new ICE paths learn a fresh baseline", () => {
+  const q = new LinkQuality();
+  q.sample({ pairId: "a", rtt: 25 });
+  q.sample({ pairId: "a", rtt: 145 });
+  assert.equal(q.paused, true);
+  assert.equal(q.grade, "normal");
+  for (let i = 0; i < 10; i++) q.sample({ rtt: null, loss: null, bufferMs: null, fps: 0 });
+  assert.equal(q.paused, true);
+  for (let i = 0; i < 3; i++) q.sample({ pairId: "b", rtt: 180 });
+  assert.equal(q.paused, false);
+  assert.equal(q.grade, "normal");
+  for (let i = 0; i < 3; i++) q.sample({ bufferMs: 170 });
+  assert.equal(q.grade, "weak");
+  assert.equal(q.paused, true);
+});
+test("sustained loss cuts quality quickly and restores files last", () => {
+  const q = new LinkQuality();
+  for (let i = 0; i < 3; i++) q.sample({ loss: 0.09 });
+  assert.equal(q.grade, "weaker");
+  q.sample({ loss: 0.12 });
+  q.sample({ loss: 0.12 });
+  assert.equal(q.grade, "poor");
+  for (const grade of ["weaker", "weak", "normal"]) {
+    for (let i = 0; i < 5; i++) q.sample({ loss: 0 });
+    assert.equal(q.grade, grade);
+    assert.equal(q.paused, true);
+  }
+  for (let i = 0; i < 3; i++) q.sample({ loss: 0 });
+  assert.equal(q.paused, false);
+});
+test("upload yields for input and congestion, resumes on drain without a rate budget", async () => {
+  const {transfer, wire} = fakeFiles();
+  const events = new EventTarget();
+  transfer.ch.addEventListener = events.addEventListener.bind(events);
+  transfer.ch.removeEventListener = events.removeEventListener.bind(events);
+  transfer.ch.bufferedAmount = 70 * 1024;
+  let paused = true, busy = true;
+  transfer.ui.paused = () => paused;
+  transfer.ui.inputBusy = () => busy;
+  const blob = new Blob([new Uint8Array(17000)]);
+  const t = transfer.begin("put", "new.bin");
+  t.file = blob;
+  t.size = blob.size;
+  const sending = transfer.sendChunks(t);
+  assert.equal(wire.length, 0);
+  paused = false;
+  await new Promise((r) => setTimeout(r, 70));
+  assert.equal(wire.length, 0);
+  busy = false;
+  await new Promise((r) => setTimeout(r, 70));
+  assert.equal(wire.length, 0);
+  transfer.ch.bufferedAmount = 0;
+  events.dispatchEvent(new Event("bufferedamountlow"));
+  await sending;
+  assert.deepEqual(wire.slice(0, 2).map((b) => b.length), [16384, 616]);
+  assert.equal(JSON.parse(wire[2]).type, "finish");
+  transfer.dispose();
 });
 test("verified download and empty upload complete via the data channel", async () => {
   const { transfer, wire, saves } = fakeFiles(),

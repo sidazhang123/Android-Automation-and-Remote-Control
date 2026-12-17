@@ -1,8 +1,8 @@
+// 共用 TLS 监听端口接入网页与 TURN，按首字节分流并限制并发连接数。
 package main
 
 import (
 	"bufio"
-	"context"
 	"crypto/tls"
 	"log"
 	"net"
@@ -17,7 +17,6 @@ import (
 	"github.com/pion/logging"
 	"github.com/pion/transport/v4/vnet"
 	"github.com/pion/turn/v4"
-	"golang.org/x/time/rate"
 )
 
 type dispatchQueue struct {
@@ -44,29 +43,21 @@ type replayConn struct {
 
 func (c *replayConn) Read(b []byte) (int, error) { return c.reader.Read(b) }
 
-type pacedConn struct {
+// slotConn 持有一个已占用的并发槽。读写直接交给底层连接。
+type slotConn struct {
 	net.Conn
-	budget *rate.Limiter
-	ctx    context.Context
-	cancel context.CancelFunc
+	slots    <-chan struct{}
+	once     sync.Once
+	closeErr error
 }
 
-func (c *pacedConn) Close() error { c.cancel(); return c.Conn.Close() }
-func (c *pacedConn) Write(b []byte) (int, error) {
-	total := 0
-	for len(b) > 0 {
-		n := min(len(b), 8192)
-		if err := c.budget.WaitN(c.ctx, n); err != nil {
-			return total, err
-		}
-		w, err := c.Conn.Write(b[:n])
-		total += w
-		if err != nil {
-			return total, err
-		}
-		b = b[w:]
-	}
-	return total, nil
+// Close 在握手失败、入队失败和正常断开时均只归还一次槽位，重复调用返回首次结果。
+func (c *slotConn) Close() error {
+	c.once.Do(func() {
+		c.closeErr = c.Conn.Close()
+		<-c.slots
+	})
+	return c.closeErr
 }
 
 func serveShared(srv *http.Server, c config) error {
@@ -81,10 +72,10 @@ func serveShared(srv *http.Server, c config) error {
 	return serveSharedListener(srv, c, cert, listener)
 }
 
+// serveSharedListener 在同一监听器上运行 HTTPS 和鉴权中继，退出时关闭监听器和虚拟网络。
 func serveSharedListener(srv *http.Server, c config, cert tls.Certificate, listener net.Listener) error {
 	ip := c.sharedRelayIP
 	defer listener.Close()
-	budget := rate.NewLimiter(460000, 16384)
 	webQueue := &dispatchQueue{Listener: listener, incoming: make(chan net.Conn, 16), done: make(chan struct{})}
 	turnQueue := &dispatchQueue{Listener: listener, incoming: make(chan net.Conn, 16), done: make(chan struct{})}
 	defer webQueue.Close()
@@ -172,10 +163,7 @@ func serveSharedListener(srv *http.Server, c config, cert tls.Certificate, liste
 			continue
 		}
 		go func() {
-			ctx, cancel := context.WithCancel(context.Background())
-			var free sync.Once
-			release := func() { cancel(); free.Do(func() { <-slots }) }
-			secure := tls.Server(&pacedConn{raw, budget, ctx, release}, tlsConfig)
+			secure := tls.Server(&slotConn{Conn: raw, slots: slots}, tlsConfig)
 			secure.SetDeadline(time.Now().Add(8 * time.Second))
 			reader := bufio.NewReader(secure)
 			first, err := reader.Peek(1)

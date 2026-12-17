@@ -8,29 +8,29 @@
     "initial": 0
   },
   "numbered_echoes": 20,
-  "echo_p50_ms": 56.7,
-  "echo_p95_ms": 103,
+  "echo_p50_ms": 32.1,
+  "echo_p95_ms": 98.6,
   "sample_ms": [
-    144.8,
-    56.2,
-    59.6,
-    55.6,
-    19,
-    89.5,
-    15.6,
-    103,
-    51,
-    56.3,
-    56.7,
-    74.6,
-    18.9,
-    78.1,
-    19.3,
-    94.8,
-    57.2,
-    57.9,
-    57.7,
-    56.7
+    49.2,
+    65.3,
+    64.4,
+    64.1,
+    64.4,
+    98.8,
+    64.1,
+    97.6,
+    31.2,
+    49,
+    31.8,
+    31.2,
+    31.2,
+    30.9,
+    22.3,
+    32.1,
+    32.1,
+    98.6,
+    30.6,
+    26.6
   ],
   "chinese_text": true,
   "upload_bytes": 64400,
@@ -38,11 +38,13 @@
   "download_bytes": 67500,
   "download_sha256": "1b97b8c19996ebb8ede4574a940d8eb80558e8b71dbf30143409b111789e6763",
   "rtc": {
-    "frames": 143,
-    "bytes": 21640,
+    "frames": 147,
+    "keyFrames": 1,
+    "bytes": 21635,
     "codec": "video/H264",
     "pairState": "succeeded",
     "local": "relay",
+    "relayProtocol": "udp",
     "remote": "prflx"
   },
   "quality": {
@@ -50,8 +52,7 @@
     "longEdge": 800,
     "fps": 12,
     "bitrate": 600000,
-    "path": "relay",
-    "fileMaxBps": 2480000
+    "path": "relay"
   },
   "relay_credentials_issued": 1,
   "scrolling_quality": {
@@ -59,15 +60,20 @@
     "longEdge": 800,
     "fps": 15,
     "bitrate": 1000000,
-    "path": "relay",
-    "fileMaxBps": 2080000
+    "path": "relay"
   },
-  "relay_after_seconds": 8.016,
-  "blocked_direct_only_without_relay": true,
+  "relay_after_seconds": 8.015,
+  "initial_relay_first_offer": true,
+  "delayed_phone_relay_seconds": 2.89,
+  "missing_phone_relay_seconds": 15.2,
   "revocation_closed_media": true,
-  "chrome": "158.0.8127.108",
+  "session_history_retained": true,
+  "chrome": "158.0.8127.110",
+  "public_network_acceptance": "not_tested",
   "turn_process": {
-    "rx_bytes": 115636,
-    "tx_bytes": 97488
-  }
+    "rx_bytes": 136716,
+    "tx_bytes": 117336
+  },
+  "turn_listener_transport": "udp",
+  "relay_diagnostics_verified": true
 }

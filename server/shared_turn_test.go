@@ -1,3 +1,4 @@
+// 共享端口的连接生命周期、TLS 分流与 TURN 互通测试，仅使用本机网络。
 package main
 
 import (
@@ -16,6 +17,58 @@ import (
 
 	"github.com/pion/turn/v4"
 )
+
+// sharedConnProbe 记录底层写入与关闭次数，用关闭错误模拟已断开的连接。
+type sharedConnProbe struct {
+	net.Conn
+	writes, closes int
+}
+
+// Write 接收整段数据，避免用计时断言判断是否分段。
+func (p *sharedConnProbe) Write(b []byte) (int, error) {
+	p.writes++
+	return len(b), nil
+}
+
+// Close 模拟关闭时底层连接已经断开。
+func (p *sharedConnProbe) Close() error {
+	p.closes++
+	return net.ErrClosed
+}
+
+// 大块写入应原样转交，重复关闭或底层报错均不能占用其他连接的槽位。
+func TestSharedSlotWriteAndClose(t *testing.T) {
+	slots := make(chan struct{}, 2)
+	slots <- struct{}{}
+	slots <- struct{}{}
+	raw := &sharedConnProbe{}
+	c := &slotConn{Conn: raw, slots: slots}
+	payload := make([]byte, 64<<10)
+	if n, err := c.Write(payload); err != nil || n != len(payload) || raw.writes != 1 {
+		t.Fatalf("write: n=%d err=%v calls=%d", n, err, raw.writes)
+	}
+	for range 2 {
+		if err := c.Close(); err != net.ErrClosed || raw.closes != 1 || len(slots) != 1 {
+			t.Fatalf("close: err=%v calls=%d slots=%d", err, raw.closes, len(slots))
+		}
+	}
+}
+
+// 对端在握手前断开，TLS 关闭仍应释放底层连接的槽位。
+func TestSharedSlotEarlyDisconnect(t *testing.T) {
+	raw, peer := net.Pipe()
+	slots := make(chan struct{}, 1)
+	slots <- struct{}{}
+	secure := tls.Server(&slotConn{Conn: raw, slots: slots}, &tls.Config{MinVersion: tls.VersionTLS12})
+	peer.Close()
+	if err := secure.Handshake(); err == nil {
+		t.Fatal("unexpected successful handshake")
+	}
+	secure.Close()
+	if len(slots) != 0 {
+		t.Fatal("slot not released after handshake failure")
+	}
+}
 
 func TestEmbeddedRelayUsesControllerPort(t *testing.T) {
 	t.Setenv("RC_ORIGIN", "https://relay.example")

@@ -29,7 +29,7 @@
 | 11. Android 13 / MIUI | 隐藏显示与输入 API、硬编支持、后台启动、首次解锁前私钥可用性、MIUI 省电、普通锁屏与无密码锁屏处理均依赖系统行为。安全锁屏保持系统控制。Android 13 受限电池模式会影响启动广播；MIUI 结果以实际测试记录为准。[Android 13 后台行为](https://developer.android.com/about/versions/13/behavior-changes-13#battery-resource-utilization) · [Direct Boot](https://developer.android.com/privacy-and-security/direct-boot) · [KeyguardManager](https://developer.android.com/reference/android/app/KeyguardManager) |
 | 12. 许可与二开 | ScreenStream 两仓库 MIT；scrcpy 和 libsu Apache-2.0；scrmux AGPL-3.0，二开部署有相应源码提供义务，未引入。webrtc-sdk 打包工程 MIT，WebRTC 核心是 BSD 类许可，原生依赖另有声明。分发时按所用版本附原版权、许可、第三方声明，Apache 涉及修改时保留适用 NOTICE。[scrcpy 许可](https://github.com/Genymobile/scrcpy/blob/c939183a7cdca4599cee337e60bc0e147b6c9828/LICENSE) · [WebRTC 打包方声明](https://github.com/webrtc-sdk/android/blob/0c62f604c97087664e412ec04e0ec79721a263b1/Licenses/WEBRTC.md) |
 | 13. 维护与代码质量 | 各仓库当日默认分支记录见上表。scrcpy 按采集、编码、输入拆分，提供清晰的参考边界；ScreenStream 手机端和 Web 端需协调版本；scrmux 的驱动与网关分开但运维需维护全链路。libsu、libwebrtc 的广泛系统交互需要版本钉住、设备回归和升级记录。没有对这些上游完成全库质量或安全审计。 |
-| 14. 依赖、维护和风险 | WebRTC 原生库是 Android 包体和升级成本的大头；libsu 提权必须与联网进程隔离；Socket 信令需要会话鉴权、角色校验及凭据撤销；TURN 需要短期凭据、配额、项目级带宽上限和监测。Go 服务使用 pure-Go SQLite 与 WebSocket，独立数据卷，静态构建。发布服务的实际依赖声明见 [server/THIRD_PARTY_NOTICES.txt](../server/THIRD_PARTY_NOTICES.txt)。 |
+| 14. 依赖、维护和风险 | WebRTC 原生库是 Android 包体和升级成本的大头；libsu 提权必须与联网进程隔离；Socket 信令需要会话鉴权、角色校验及凭据撤销；TURN 需要短期凭据、配额、拥塞保护和流量监测。Go 服务使用 pure-Go SQLite 与 WebSocket，独立数据卷，静态构建。发布服务的实际依赖声明见 [server/THIRD_PARTY_NOTICES.txt](../server/THIRD_PARTY_NOTICES.txt)。 |
 
 ## 商业机制与浏览器可用范围
 

@@ -1,3 +1,4 @@
+// 文件收发与校验使用独立可靠通道，分块发送服从输入优先和缓冲背压。
 const KiB = 1024;
 const memoryLimit = 64 * 1024 * KiB;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -109,6 +110,7 @@ export class Sha256 {
 export class FileTransfer {
   constructor(channel, ui) {
     this.ch = channel;
+    channel.bufferedAmountLowThreshold = 32 * KiB;
     this.ui = ui;
     this.queue = Promise.resolve();
     this.queuedBytes = 0;
@@ -165,34 +167,38 @@ export class FileTransfer {
       total = t.size == null ? "?" : Math.ceil(t.size / KiB);
     this.ui.status(t.name + " · " + done + " / " + total + " KiB");
   }
+  // 队列排空时立即唤醒，超时兜底以处理关闭、取消或未收到事件。
+  async waitForDrain() {
+    await new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.ch.removeEventListener("bufferedamountlow", done);
+        resolve();
+      };
+      const timer = setTimeout(done, 60);
+      this.ch.addEventListener("bufferedamountlow", done);
+    });
+  }
+  // 对所有路径按相同的 16 KiB 协议分块，遇到拥塞或操作时给控制和视频让行。
   async sendChunks(t) {
-    let nextSend = 0;
     while (t.count < t.size && this.task === t) {
-      const relay = this.ui.relay(),
-        chunk = relay ? 4 * KiB : 16 * KiB;
-      const budget = this.ui.budget?.() ?? Infinity;
-      if (
-        budget <= 0 ||
-        this.ch.bufferedAmount > (relay ? 12 * KiB : 64 * KiB) ||
-        this.ui.inputBusy()
-      ) {
+      if (this.ui.paused() || this.ui.inputBusy()) {
         await wait(60);
         continue;
       }
-      if (Number.isFinite(budget) && performance.now() < nextSend) {
-        await wait(Math.min(60, nextSend - performance.now()));
+      if (this.ch.bufferedAmount > 64 * KiB) {
+        await this.waitForDrain();
         continue;
       }
       const bytes = new Uint8Array(
-        await t.file.slice(t.count, t.count + chunk).arrayBuffer(),
+        await t.file.slice(t.count, t.count + 16 * KiB).arrayBuffer(),
       );
       if (this.task !== t) return;
+      if (this.ui.paused() || this.ui.inputBusy()) continue;
       this.ch.send(bytes);
       t.hash.update(bytes);
       t.count += bytes.length;
       this.progress(t);
-      if (Number.isFinite(budget))
-        nextSend = performance.now() + (bytes.length * 8000) / budget;
     }
     if (this.task !== t) return;
     t.digest = t.hash.hex();

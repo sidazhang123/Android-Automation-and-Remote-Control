@@ -25,7 +25,7 @@ Once **画面和控制已连接** appears, tap, swipe or pinch directly on the r
 
 ![Two views of the same remote session. The floating Tools button opens a panel with automation, Android navigation, text input, video quality, app management and shared files.](docs/images/mobile-remote-tools.png)
 
-Use the panel to switch apps, send text, adjust video quality, transfer files or review automation runs. Tap **收起** (Collapse) to return to the screen and stay connected. Tap **断开** (Disconnect) to end the session.
+Use the panel to switch apps, send text, transfer files or review automation runs. Video quality adapts to the network by default. Expand **高级设置** (Advanced settings) to save a manual target or restore automatic quality. Tap **收起** (Collapse) to return to the screen and stay connected. Tap **断开** (Disconnect) to end the session.
 
 *Both views were captured during a local WebRTC session with a simulated Android home screen.*
 

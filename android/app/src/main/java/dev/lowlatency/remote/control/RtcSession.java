@@ -38,7 +38,7 @@ final class RtcSession implements PeerConnection.Observer, DisplayManager.Displa
     private final DeviceControl device;
     private final IceDiagnostics diagnostics;
     private volatile boolean closed;
-    private boolean readyForCandidates,relayBudget,usingRoot;
+    private boolean readyForCandidates,relayEnabled,usingRoot;
     private final ArrayList<IceCandidate> early=new ArrayList<>();
     private final Map<String,DataChannel> channels=new HashMap<>();
     private final AtomicInteger queued=new AtomicInteger();
@@ -48,7 +48,7 @@ final class RtcSession implements PeerConnection.Observer, DisplayManager.Displa
     private volatile boolean iceConnected;
     private volatile PeerConnection.IceConnectionState lastIce=PeerConnection.IceConnectionState.NEW;
     private boolean hadControl,controlClosedBeforeOpen;
-    private int fileMaxBps=Integer.MAX_VALUE;
+    private int fileMaxBps=FileTransfer.UNLIMITED;
     private EglBase egl;
     private RefreshEncoderFactory encoders;
     private final AtomicLong sourceChanges=new AtomicLong();
@@ -313,15 +313,15 @@ final class RtcSession implements PeerConnection.Observer, DisplayManager.Displa
     }
     void candidate(JSONObject json)throws Exception{
         String text=json.getString("candidate");if(text.isEmpty())return;
-        if(!relayBudget&&text.contains(" typ relay"))return;
+        if(!relayEnabled&&text.contains(" typ relay"))return;
         IceCandidate c=new IceCandidate(json.optString("sdpMid","0"),json.optInt("sdpMLineIndex",0),text);
         diagnostics.candidate(false,c);
         if(relayDiagnostics!=null)relayDiagnostics.candidate(false,text);
         if(readyForCandidates)pc.addIceCandidate(c);else if(early.size()<128)early.add(c);
     }
-    /** 仅在实际采用中继配置时启用中继画质及阶段统计。 */
+    /** 仅在实际采用中继配置时设置初始画质及阶段统计。 */
     private void enableRelay(){
-        relayBudget=true;readyForCandidates=false;longEdge=800;fps=12;bitrate=600000;
+        relayEnabled=true;readyForCandidates=false;longEdge=800;fps=12;bitrate=600000;
         if(relayDiagnosticsSupported&&relayDiagnostics==null){
             relayDiagnostics=new RelayDiagnostics((stage,value)->service.send(Json.of("type","relay-diag",
                 "sessionId",sid,"stage",stage,"value",value)));
@@ -414,13 +414,19 @@ final class RtcSession implements PeerConnection.Observer, DisplayManager.Displa
                 refreshVideo(msg.optBoolean("rebind",false));videoHealth();return;
             }
             if(type.equals("quality")){
-                int prev=longEdge;longEdge=Math.max(160,Math.min(1920,msg.getInt("longEdge")));fps=Math.max(1,Math.min(30,msg.getInt("fps")));bitrate=Math.max(64000,Math.min(4000000,msg.getInt("bitrate")));
-                boolean reportedRelay="relay".equals(msg.optString("path",relayBudget?"relay":"direct"));
-                int available=reportedRelay?Math.max(0,3200000-bitrate):Integer.MAX_VALUE;
-                fileMaxBps=Math.max(0,Math.min(available,msg.optInt("fileMaxBps",available)));
+                int prev=longEdge,prevFps=fps,prevBitrate=bitrate;
+                longEdge=Math.max(160,Math.min(1920,msg.getInt("longEdge")));
+                fps=Math.max(1,Math.min(30,msg.getInt("fps")));
+                bitrate=Math.max(64000,Math.min(4000000,msg.getInt("bitrate")));
+                // 直连和中继一致。0 暂停文件发送，正值按协议限速，省略则恢复正常发送。
+                fileMaxBps=Math.max(0,msg.optInt("fileMaxBps",FileTransfer.UNLIMITED));
                 if(files!=null)files.limit(fileMaxBps);
-                resize(longEdge!=prev);sendControl(Json.of("type","result","id",id,"ok",true,"message","画质已设置"));
+                // 文件单独让行时保留当前采集和编码状态，避免造成额外的画面中断。
+                if(longEdge!=prev||fps!=prevFps)resize(longEdge!=prev);
+                else if(bitrate!=prevBitrate)applySender();
+                sendControl(Json.of("type","result","id",id,"ok",true,"message","画质已设置"));
             }else{
+                if(files!=null&&(type.equals("touch")||type.equals("key")||type.equals("text")||type.equals("app")))files.onInput();
                 long before=sourceChanges.get();
                 JSONObject result=device.command(msg,width,height,display.rotation,generation);
                 if(result!=null){

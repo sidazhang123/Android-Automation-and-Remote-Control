@@ -1,15 +1,16 @@
+// 远控页面的会话、操作、画面与文件编排，链路统计由 rtc.mjs 处理。
 import {
   PeerSession,
   VideoRecovery,
   effectiveQuality,
   profiles,
-  fileBudget,
+  LinkQuality,
   GestureMotion,
   readMetrics,
   videoPoint,
-} from "./rtc.mjs?v=relay-gate-1";
+} from "./rtc.mjs?v=advanced-1";
 import { setupAutomation } from "./automation.mjs?v=2";
-import { FileTransfer, validName } from "./files.mjs";
+import { FileTransfer, validName } from "./files.mjs?v=adaptive-1";
 import { parsePairCode, pairedTarget, deviceAvailability, deviceReport } from "./pairing.mjs?v=battery-1";
 import { DirectCheck } from "./direct-check.mjs";
 import { setupWakeNotifications } from "./wake-push.mjs?v=notify-button-1";
@@ -54,14 +55,9 @@ let controlsReady = false,
 let recovery = null, frameCallback = 0, nextHealthPoll = 0, missedHealth = 0;
 let relayDeadline = 0, relayDeadlineTimer, relayGateNegotiated = false;
 let recoveryQuality = false, lastVideoReconnect = -Infinity;
-let networkGrade = "normal",
-  badSamples = 0,
-  severeSamples = 0,
-  goodSamples = 0,
-  scrolling = false;
-let videoTarget = 700000,
-  videoMeasured = 0,
-  advertisedBudget = null;
+let linkQuality = new LinkQuality(), scrolling = false, qualityPending = false;
+// 画面恢复和链路拥塞都要求双方停止提交新的文件块。
+const pauseFiles = () => recoveryQuality || linkQuality.paused;
 const motion = new GestureMotion();
 let knownDevices = [];
 let deviceListStale = false;
@@ -206,6 +202,7 @@ const mobileView = matchMedia("(max-width: 760px), (hover: none) and (pointer: c
 const toolSheet = $("mobile-tools");
 const toolButton = $("open-tools");
 const statsPanel = document.querySelector(".stats");
+const advancedSettings = $("advanced-settings");
 const fullscreenButton = $("toggle-fullscreen");
 let sessionFullscreen = false;
 function closeTools(rewindHistory = true) {
@@ -224,7 +221,7 @@ function openTools() {
   releasePointers();
   $("tools-target").textContent = $("active-device").textContent;
   $("sheet-body").append($("tool-content"), $("direct-report"));
-  $("network-tools").querySelector("summary").after(statsPanel);
+  advancedSettings.querySelector("summary").after(statsPanel);
   $("sheet-actions").append($("disconnect"));
   fullscreenButton.hidden = !document.fullscreenEnabled;
   fullscreenButton.textContent = document.fullscreenElement ? "退出全屏" : "进入全屏";
@@ -730,19 +727,13 @@ function closeLocal(code = "web_other") {
   previousVideo = null;
   pathMode = null;
   seq = 0;
-  networkGrade = "normal";
-  badSamples = 0;
-  goodSamples = 0;
-  severeSamples = 0;
+  linkQuality = new LinkQuality();
+  qualityPending = false;
   scrolling = false;
   motion.clear();
-  videoTarget = 700000;
-  videoMeasured = 0;
-  advertisedBudget = null;
   video.srcObject = null;
   $("screen-empty").hidden = false;
   $("controls").disabled = true;
-  $("scope").value = "";
   $("apps").replaceChildren();
   $("file-list").replaceChildren();
   $("upload").value = "";
@@ -825,7 +816,6 @@ function networkChanged() {
   cancelShutdown();
   if (!desired) return;
   if (directTest) return finish("网络已切换，请在新网络重新选择设备", "web_network_change");
-  $("scope").value = "";
   if (peer && ws?.readyState === WebSocket.OPEN) {
     void peer.restartForNetworkChange().catch(() => reconnect("网络已切换", "web_network_change"));
     return;
@@ -949,9 +939,7 @@ async function handleSignal(m) {
       completeRelayStartup();
     });
     transfer = new FileTransfer(p.file, {
-      relay: () => pathMode !== "direct",
-      budget: () =>
-        recoveryQuality ? 0 : fileBudget(pathMode, videoTarget, videoMeasured, networkGrade),
+      paused: pauseFiles,
       inputBusy: () => Date.now() - lastInput < 200,
       busy: (v) => {
         $("cancel-file").disabled = !v;
@@ -1475,7 +1463,14 @@ function fillQualityForm(quality) {
 function automaticProfile() {
   return profiles[(pathMode || (relaySwitch.checked ? "relay" : "direct"))];
 }
+// 摘要显示已应用的偏好。临时降档和未保存的输入不改变模式。
+function showQualityMode() {
+  put("quality-mode", userQuality ? "手动画质" : "自动画质");
+  $("quality-auto").hidden = !userQuality;
+}
+// 切换设备时折叠高级设置，并恢复本浏览器为该设备保存的有效目标。
 function restoreQuality() {
+  advancedSettings.open = false;
   userQuality = null;
   try {
     const saved = JSON.parse(localStorage.getItem(qualityKey()));
@@ -1485,15 +1480,17 @@ function restoreQuality() {
     }
   } catch {}
   fillQualityForm(userQuality || automaticProfile());
+  showQualityMode();
   put("quality-target", "");
 }
+// 仅下发本次有效目标，保留用户偏好。控制通道积压时在下一轮重试最新状态。
 function sendQuality() {
   if (!controlsReady) return;
   const mode = pathMode || (peer.relaySupplied ? "relay" : "direct");
   const effective = effectiveQuality(
     mode,
     userQuality,
-    networkGrade,
+    linkQuality.grade,
     scrolling,
   );
   if (recoveryQuality) {
@@ -1501,14 +1498,12 @@ function sendQuality() {
     effective.bitrate = Math.min(effective.bitrate, 300000);
     effective.fps = Math.min(effective.fps, 8);
   }
-  videoTarget = effective.bitrate;
-  const budget = recoveryQuality ? 0 : fileBudget(mode, videoTarget, videoMeasured, networkGrade);
-  advertisedBudget = budget;
   const message = { type: "quality", ...effective, path: mode };
-  if (Number.isFinite(budget)) message.fileMaxBps = budget;
+  if (pauseFiles()) message.fileMaxBps = 0;
+  qualityPending = true;
   peer.command(message);
-  put("quality-target", (userQuality ? "手动画质" : "自动画质") +
-    ` · 当前下发：长边 ${effective.longEdge} px，${effective.fps} fps，${effective.bitrate / 1000} kbps`);
+  qualityPending = false;
+  put("quality-target", `当前目标 · ${effective.longEdge} px · ${effective.fps} fps · ${effective.bitrate / 1000} kbps`);
 }
 qualityForm.onsubmit = (e) => {
   e.preventDefault();
@@ -1523,6 +1518,7 @@ $("quality-auto").onclick = () => {
   applyQualityPreference();
 };
 function applyQualityPreference() {
+  showQualityMode();
   let result = userQuality ? "已为此设备保存画质" : "已恢复自动画质";
   try {
     if (userQuality) localStorage.setItem(qualityKey(), JSON.stringify(userQuality));
@@ -1537,13 +1533,14 @@ function applyQualityPreference() {
     notice(result + "。下发失败：" + err.message);
   }
 }
+// 采样当前会话，路径、拥塞档位、滚动或文件让行状态变化时才更新手机。
 async function updateMetrics() {
   const p = peer;
   if (!p) return;
   const stats = await p.pc.getStats();
   if (peer !== p) return;
   p.observeRelayStats(stats);
-  const m = readMetrics(stats, previousVideo, $("scope").value);
+  const m = readMetrics(stats, previousVideo);
   if (directReport) {
     directReport.stats(stats, p.pc.iceConnectionState);
     renderDirectReport(directReport);
@@ -1564,46 +1561,23 @@ async function updateMetrics() {
       : "—",
   );
   put("rtt", Number.isFinite(m.rtt) ? Math.round(m.rtt) + " ms" : "—");
-  const oldGrade = networkGrade,
-    oldScrolling = scrolling;
-  if (Number.isFinite(m.bps) && m.bps >= 0) videoMeasured = m.bps;
-  if (m.rtt !== null || m.loss !== null) {
-    if (m.rtt > 350 || m.loss >= 0.05) {
-      badSamples++;
-      goodSamples = 0;
-    } else {
-      goodSamples++;
-      badSamples = 0;
-    }
-    if (m.rtt > 650 || m.loss >= 0.12) severeSamples++;
-    else severeSamples = 0;
-    if (severeSamples >= 2) networkGrade = "poor";
-    else if (badSamples >= 3 && networkGrade !== "poor")
-      networkGrade = m.rtt > 480 || m.loss >= 0.08 ? "weaker" : "weak";
-    if (goodSamples >= 10) networkGrade = "normal";
-  }
+  const oldGrade = linkQuality.grade, wasPaused = pauseFiles(), oldScrolling = scrolling;
+  linkQuality.sample(m);
   scrolling =
-    networkGrade === "normal" &&
-    goodSamples >= 3 &&
+    linkQuality.grade === "normal" &&
+    linkQuality.good >= 3 &&
     performance.now() < motion.until;
-  const currentBudget = recoveryQuality ? 0 : fileBudget(
-    m.mode || pathMode,
-    videoTarget,
-    videoMeasured,
-    networkGrade,
-  );
-  const budgetChanged =
-    Number.isFinite(currentBudget) &&
-    Number.isFinite(advertisedBudget) &&
-    Math.abs(currentBudget - advertisedBudget) > 100000;
   if (
     (m.mode && pathMode !== m.mode) ||
-    oldGrade !== networkGrade ||
+    oldGrade !== linkQuality.grade ||
     oldScrolling !== scrolling ||
-    budgetChanged
+    wasPaused !== pauseFiles() ||
+    qualityPending
   ) {
     if (m.mode && pathMode !== m.mode) {
       pathMode = m.mode;
+      // 自动回落到中继后同步折叠表单的参考值，保留手动目标和正在编辑的输入。
+      if (!userQuality && !advancedSettings.open) fillQualityForm(automaticProfile());
       activity("实际传输路径 · " + (m.mode === "relay" ? "中继" : "直连"));
     }
     sendQuality();
